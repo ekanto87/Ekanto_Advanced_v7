@@ -1,9 +1,10 @@
 --[[
-    EKANTO V2.3 "AURORA"  —  PREMIUM UI BUILD + MOVEMENT HARDENING
+    EKANTO V2.6 "AURORA"  —  PREMIUM UI BUILD + MOVEMENT HARDENING
     + ADVANCED COMBAT (team check, fov circle, hitbox, prediction)
     + FREECAM / AUTOCLICK / PLAYER LIST / WORLD CONTROLS
     + GATE PREMIUM ANIMATED BACKDROP
     + GAME MODES TAB (MM2 role radar + coin farmer)
+    + MM2 SHERIFF GUN DROP RADAR (workspace.GunDrop only + live status card)
     + NOOB SERVER SNIPER: post-join account-age scan + auto re-hop
     + freecam: mouse lock fixed, body frozen, shift hides bottom strip
     + fly: E/Q/Shift vertical removed (Space = up only)
@@ -40,7 +41,7 @@ local KEY_REMEMBER_SECONDS = 3600
 local GUI_NAME = "EkantoCyberPanel"
 local CONFIG_FILE = "EkantoConfig.json"
 local GAME_CONFIG_FILE = "EkantoConfig_" .. tostring(game.PlaceId) .. ".json"
-local CONFIG_VERSION = 7
+local CONFIG_VERSION = 9
 local INSTAGRAM_URL = "https://instagram.com"
 
 local Theme = {
@@ -168,13 +169,13 @@ local TOGGLE_KEYS = { "fly", "godMode", "invisible", "esp", "aura", "optimizer",
     "noclip", "antiAfk", "espInfo", "espUsername", "espBox", "aimLock", "aimHead", "aimNpc", "aimFire",
     "aimPredict", "netSleep", "speedLegacy", "smartHop", "auraPlayers", "fallRescue",
     "teamCheck", "fovCircle", "hitbox", "autoClick", "freecam", "autoJump", "antiFling",
-    "mm2Roles", "mm2Notify", "mm2Coins" }
+    "mm2Roles", "mm2Notify", "mm2Coins", "mm2GunRadar" }
 local PASSIVE_RESTORE = { godMode = true, invisible = true, esp = true,
     optimizer = true, noFog = true, fullBright = true, antiAfk = true, espInfo = true,
     espUsername = true, espBox = true, aimLock = true, aimHead = true, aimNpc = true, aimFire = true,
     netSleep = true, smartHop = true, auraPlayers = true, fallRescue = true,
     teamCheck = true, fovCircle = true, antiFling = true,
-    mm2Roles = true, mm2Notify = true, mm2Coins = true }
+    mm2Roles = true, mm2Notify = true, mm2Coins = true, mm2GunRadar = true }
 
 local DEFAULT_CONFIG = {
     speed = SPEED_MIN, flySpeed = 50,
@@ -192,6 +193,7 @@ local DEFAULT_CONFIG = {
     antiFling = true,
     mm2Roles = false, mm2Notify = false, mm2Coins = false,
     mm2CoinRange = 60, mm2CoinSpeed = 200,
+    mm2GunRadar = false,
     timeOfDay = 0, camFov = 0, gravity = 0,
     auraRadius = AURA_RADIUS_DEFAULT,
     microStep = 20, netSleep = true, speedLegacy = false, smartHop = true,
@@ -814,6 +816,15 @@ local function migrateConfig(data)
         data.hopVerify = false
         data.hopBad = {}
         v = 7
+    end
+    if v < 8 then
+        data.mm2GunRadar = data.mm2GunRadar == true
+        v = 8
+    end
+    if v < 9 then
+        -- gun radar no longer uses the pull sliders / toggle
+        data.mm2GunPull, data.mm2GunRange, data.mm2GunSpeed = nil, nil, nil
+        v = 9
     end
     data.version = v
     return data
@@ -1905,7 +1916,7 @@ function ESP.buildTag(player, char)
     }, ESP.folder)
     local boxStroke = addStroke(box, ESP.colorFor(player), 1.5, 0.15)
     ESP.tags[player] = { gui = gui, distL = distL, fill = fill, arrow = arrow, char = char, box = box,
-        hum = char:FindFirstChildOfClass("Humanoid"), nameLbl = nameLbl, player = player }
+        hum = char:FindFirstChildOfClass("Humanoid"), nameLbl = nameLbl, player = player, boxStroke = boxStroke }
 end
 
 function ESP.update()
@@ -2037,7 +2048,7 @@ function ESP.disable()
 end
 
 -- ============================================================
--- 6g-bis. GAME MODES  (MM2 role radar + coin farmer)
+-- 6g-bis. GAME MODES  (MM2 role radar + coin farmer + gun drop radar)
 -- ============================================================
 local ROLE_COLORS = {
     murderer = Color3.fromRGB(255, 62, 74),
@@ -2110,7 +2121,8 @@ function GameMode.syncHighlight(player, char, role)
 end
 
 function GameMode.refresh()
-    if not (Cfg.mm2Roles or Cfg.mm2Notify) then
+    -- the gun radar also needs the round state, so it keeps this alive too
+    if not (Cfg.mm2Roles or Cfg.mm2Notify or Cfg.mm2GunRadar) then
         if GameMode.armed then
             GameMode.armed = false
             for _, plr in ipairs(Players:GetPlayers()) do dropOwnHighlight(plr) end
@@ -2209,11 +2221,310 @@ function GameMode.coinStep(dt)
     end
 end
 
+-- ---------- Sheriff death gun drop radar ----------
+-- Murder Mystery 2 spawns exactly ONE BasePart called "GunDrop" into workspace the
+-- moment the sheriff dies. That part IS the gun you can pick up. So we track that
+-- one part instead of guessing by name, which is why the radar no longer paints
+-- every gun-ish thing on the map (and never the gun somebody is holding).
+--
+-- Everything lives on GameMode so the main chunk stays under the 200 local limit.
+GameMode.GUN_COLOR = Color3.fromRGB(255, 196, 74)
+GameMode.GUN_KEYWORDS = { "gun", "revolver", "pistol" }
+
+GameMode.gunDrop = nil
+GameMode.gunMark = nil
+GameMode.gunLayer = nil
+GameMode.gunPin = nil
+GameMode.gunPinLabel = nil
+GameMode.gunIdle = 0
+GameMode.gunRoundClosed = false
+GameMode.gunUseFallback = true
+GameMode.gunChildConn = nil
+
+function GameMode.gunNamed(name)
+    if type(name) ~= "string" then return false end
+    local l = string.lower(name)
+    for _, kw in ipairs(GameMode.GUN_KEYWORDS) do
+        if string.find(l, kw, 1, true) then return true end
+    end
+    return false
+end
+
+function GameMode.gunHeld(inst)
+    if inst:FindFirstAncestorOfClass("Player") then return true end
+    local model = inst:FindFirstAncestorOfClass("Model")
+    if model and Players:GetPlayerFromCharacter(model) then return true end
+    return false
+end
+
+-- extra safety for games that keep tools in workspace: is this part glued to a hand?
+function GameMode.gunInHand(part)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local char = plr.Character
+        if char then
+            for _, hn in ipairs({ "RightHand", "LeftHand", "Right Arm", "Left Arm" }) do
+                local h = char:FindFirstChild(hn)
+                if h and h:IsA("BasePart") and (h.Position - part.Position).Magnitude < 4.5 then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+function GameMode.gunPart(inst)
+    if not inst or not inst.Parent then return nil end
+    if inst:IsA("BasePart") then return inst end
+    local h = inst:FindFirstChild("Handle")
+    if h and h:IsA("BasePart") then return h end
+    if inst:IsA("Model") and inst.PrimaryPart then return inst.PrimaryPart end
+    return nil
+end
+
+function GameMode.findGunDrop()
+    local direct = workspace:FindFirstChild("GunDrop")
+    if direct then
+        local part = GameMode.gunPart(direct)
+        if part then
+            GameMode.gunUseFallback = false
+            return part
+        end
+    end
+    for _, c in ipairs(workspace:GetChildren()) do
+        if type(c.Name) == "string" and string.find(string.lower(c.Name), "gundrop", 1, true) then
+            local part = GameMode.gunPart(c)
+            if part then
+                GameMode.gunUseFallback = false
+                return part
+            end
+        end
+    end
+    return nil
+end
+
+-- Fallback for MM2-style games without a GunDrop part: the nearest gun-named part
+-- that nobody is holding.
+function GameMode.findFallbackGun()
+    local _, _, hrp = getCharacterParts()
+    local origin = hrp and hrp.Position
+    local best, bestD = nil, math.huge
+    local function consider(inst)
+        if not inst.Parent or GameMode.gunHeld(inst) then return end
+        if not GameMode.gunNamed(inst.Name) then return end
+        local part = GameMode.gunPart(inst)
+        if not part or GameMode.gunInHand(part) then return end
+        local d = origin and (part.Position - origin).Magnitude or 0
+        if d < bestD then best, bestD = part, d end
+    end
+    for _, c in ipairs(workspace:GetChildren()) do
+        consider(c)
+        if c:IsA("Folder") or c:IsA("Model") then
+            for _, d in ipairs(c:GetChildren()) do consider(d) end
+        end
+    end
+    return best
+end
+
+-- destroys the highlight + billboard of the current mark (the leak that used to
+-- leave ghost "SHERIFF GUN" labels behind when the target changed)
+function GameMode.gunDropMark()
+    local mark = GameMode.gunMark
+    if mark then
+        pcall(function() if mark.highlight then mark.highlight:Destroy() end end)
+        pcall(function() if mark.tag then mark.tag:Destroy() end end)
+    end
+    GameMode.gunMark = nil
+end
+
+function GameMode.gunMarkFor(part)
+    local mark = GameMode.gunMark
+    if mark and mark.adornee == part and mark.tag and mark.tag.Parent
+        and mark.highlight and mark.highlight.Parent then
+        return mark
+    end
+    GameMode.gunDropMark()
+    mark = { adornee = part }
+    mark.highlight = create("Highlight", {
+        Name = "EkantoGunDrop",
+        Adornee = part,
+        FillColor = GameMode.GUN_COLOR,
+        FillTransparency = 0.45,
+        OutlineColor = Color3.fromRGB(255, 255, 255),
+        OutlineTransparency = 0,
+        DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+    }, ScreenGui)
+    local gui = create("BillboardGui", {
+        Name = "EkantoGunTag",
+        Adornee = part,
+        Size = UDim2.fromOffset(150, 42),
+        StudsOffset = Vector3.new(0, 2.6, 0),
+        AlwaysOnTop = true,
+        MaxDistance = math.huge,
+        LightInfluence = 0,
+        ResetOnSpawn = false,
+    }, ScreenGui)
+    mark.title = create("TextLabel", {
+        Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 18),
+        BackgroundTransparency = 1, Text = "SHERIFF GUN",
+        TextSize = 14, TextColor3 = GameMode.GUN_COLOR,
+        TextStrokeTransparency = 0.3, TextStrokeColor3 = Theme.Black,
+    }, gui)
+    mark.dist = create("TextLabel", {
+        Position = UDim2.fromOffset(0, 18), Size = UDim2.new(1, 0, 0, 16),
+        BackgroundTransparency = 1, Text = "", TextSize = 12, TextColor3 = Theme.White,
+        TextStrokeTransparency = 0.3, TextStrokeColor3 = Theme.Black,
+    }, gui)
+    for _, l in ipairs({ mark.title, mark.dist }) do
+        l:SetAttribute("NoTheme", true)
+        l:SetAttribute("NoFont", true)
+        l:SetAttribute("NoBoost", true)
+    end
+    mark.tag = gui
+    GameMode.gunMark = mark
+    return mark
+end
+
+function GameMode.gunIndicator()
+    if GameMode.gunLayer and GameMode.gunLayer.Parent then return end
+    local layer = create("Frame", {
+        Name = "EkantoGunLayer", Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, Active = false, ZIndex = 43,
+    }, ScreenGui)
+    local pin = create("TextButton", {
+        Name = "GunPin", AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(108, 26), BackgroundColor3 = Theme.Bg,
+        BackgroundTransparency = 0.12, BorderSizePixel = 0, Text = "",
+        AutoButtonColor = false, Visible = false, ZIndex = 44,
+    }, layer)
+    addCorner(pin, 8)
+    local st = addStroke(pin, GameMode.GUN_COLOR, 1.4, 0.05)
+    st:SetAttribute("NoTheme", true)
+    local lbl = create("TextLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        Text = "GUN", TextSize = 12, TextColor3 = GameMode.GUN_COLOR, ZIndex = 45,
+    }, pin)
+    lbl:SetAttribute("NoTheme", true)
+    lbl:SetAttribute("NoFont", true)
+    lbl:SetAttribute("NoBoost", true)
+    track(pin.MouseButton1Click:Connect(function()
+        guard("Gun teleport", nil, GameMode.gotoGun)
+    end))
+    GameMode.gunLayer, GameMode.gunPin, GameMode.gunPinLabel = layer, pin, lbl
+end
+
+function GameMode.gotoGun()
+    local drop = GameMode.gunDrop
+    if not (drop and drop.Parent) then
+        drop = GameMode.findGunDrop()
+        if not drop and GameMode.armed then drop = GameMode.findFallbackGun() end
+    end
+    if not drop then
+        Toast.show("No dropped gun on the ground right now", Theme.Red, 2.2)
+        return
+    end
+    local _, _, hrp = getCharacterParts()
+    if not hrp then Toast.show("Can't teleport right now", Theme.Red, 2) return end
+    hrp.CFrame = CFrame.new(drop.Position + Vector3.new(0, 3, 0))
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    Speed.lastSafe = hrp.Position
+    Toast.show("Teleported to the dropped gun", GameMode.GUN_COLOR, 2)
+end
+
+function GameMode.gunClear()
+    GameMode.gunDropMark()
+    GameMode.gunDrop = nil
+    GameMode.gunIdle = 0
+    GameMode.gunRoundClosed = false
+    if GameMode.gunChildConn then
+        pcall(function() GameMode.gunChildConn:Disconnect() end)
+        GameMode.gunChildConn = nil
+    end
+    if GameMode.gunLayer then pcall(function() GameMode.gunLayer:Destroy() end) end
+    GameMode.gunLayer, GameMode.gunPin, GameMode.gunPinLabel = nil, nil, nil
+end
+
+function GameMode.gunStep(dt)
+    if not Cfg.mm2GunRadar then return end
+
+    local found = GameMode.findGunDrop()
+    if not found and GameMode.gunUseFallback and GameMode.armed then
+        found = GameMode.findFallbackGun()
+    end
+
+    -- Between rounds the game removes GunDrop, so after a few quiet seconds we drop
+    -- everything. That is what stops the toasts from firing after the round is over.
+    if GameMode.armed or found then
+        GameMode.gunIdle = 0
+        GameMode.gunRoundClosed = false
+    else
+        GameMode.gunIdle += dt
+        if GameMode.gunIdle > 5 then GameMode.gunRoundClosed = true end
+    end
+
+    -- notify exactly once per drop: only when the tracked instance really changes
+    if found ~= GameMode.gunDrop then
+        GameMode.gunDrop = found
+        GameMode.gunDropMark()
+        if found then
+            local _, _, hrp = getCharacterParts()
+            local p = found.Position
+            local dist = hrp and math.floor((p - hrp.Position).Magnitude) or 0
+            Toast.show(string.format("SHERIFF GUN DROPPED  •  %d studs  •  X %d  Y %d  Z %d",
+                dist, math.floor(p.X), math.floor(p.Y), math.floor(p.Z)), GameMode.GUN_COLOR, 5)
+        end
+    end
+
+    local drop = GameMode.gunDrop
+    if not (drop and drop.Parent) then
+        GameMode.gunDrop = nil
+        if GameMode.gunPin then GameMode.gunPin.Visible = false end
+        return
+    end
+
+    local _, _, hrp = getCharacterParts()
+    local origin = hrp and hrp.Position
+    local dist = origin and (drop.Position - origin).Magnitude or 0
+
+    local mark = GameMode.gunMarkFor(drop)
+    if mark and mark.dist then
+        mark.dist.Text = math.floor(dist) .. " studs away"
+    end
+
+    -- on-screen location pin (clamps to the screen edge when the gun is off screen)
+    GameMode.gunIndicator()
+    local pin, lbl = GameMode.gunPin, GameMode.gunPinLabel
+    local cam = workspace.CurrentCamera
+    if pin and lbl and cam then
+        local vp = cam.ViewportSize
+        local sp, onScreen = cam:WorldToViewportPoint(drop.Position)
+        local x, y
+        if onScreen and sp.Z > 0 then
+            x = math.clamp(sp.X, 74, vp.X - 74)
+            y = math.clamp(sp.Y, 56, vp.Y - 56)
+        else
+            local rel = cam.CFrame:PointToObjectSpace(drop.Position)
+            local dir = Vector2.new(rel.X, -rel.Y)
+            if dir.Magnitude < 1e-3 then dir = Vector2.new(0, 1) end
+            dir = dir.Unit
+            local cx, cy = vp.X / 2 - 74, vp.Y / 2 - 56
+            local k = math.min(
+                math.abs(dir.X) > 1e-4 and cx / math.abs(dir.X) or math.huge,
+                math.abs(dir.Y) > 1e-4 and cy / math.abs(dir.Y) or math.huge)
+            x, y = vp.X / 2 + dir.X * k, vp.Y / 2 + dir.Y * k
+        end
+        pin.Position = UDim2.fromOffset(x, y)
+        lbl.Text = "GUN  " .. math.floor(dist) .. " studs"
+        if not pin.Visible then pin.Visible = true end
+    end
+end
+
 function GameMode.stop()
     for _, plr in ipairs(Players:GetPlayers()) do dropOwnHighlight(plr) end
     table.clear(GameMode.roles)
     GameMode.coins = {}
     GameMode.armed = false
+    pcall(GameMode.gunClear)
 end
 
 RoleColorFor = function(player)
@@ -3124,6 +3435,26 @@ function Features.mm2Coins(on)
     if on then GameMode.scanCoins() else GameMode.coins = {} end
 end
 
+function Features.mm2GunRadar(on)
+    Cfg.mm2GunRadar = on
+    if on then
+        GameMode.gunUseFallback = true
+        GameMode.gunIdle = 0
+        GameMode.gunRoundClosed = false
+        guard("Gun radar", "mm2GunRadar", GameMode.refresh)
+        -- instant reaction the moment MM2 spawns workspace.GunDrop
+        if GameMode.gunChildConn then pcall(function() GameMode.gunChildConn:Disconnect() end) end
+        GameMode.gunChildConn = workspace.ChildAdded:Connect(function(c)
+            if Cfg.mm2GunRadar and type(c.Name) == "string"
+                and string.find(string.lower(c.Name), "gundrop", 1, true) then
+                guard("Gun radar", "mm2GunRadar", GameMode.gunStep, 0)
+            end
+        end)
+    else
+        GameMode.gunClear()
+    end
+end
+
 for name, fn in pairs(Features) do
     Features[name] = function(on)
         guard(name, name, fn, on)
@@ -3196,6 +3527,7 @@ local function registerGameplayLoops()
     Loop.register("Auto Clicker", autoClickStep, { feature = "autoClick" })
     Loop.register("Game Mode Roles", GameMode.refresh, { interval = 0.15, keep = true })
     Loop.register("Coin Farmer", GameMode.coinStep, { keep = true })
+    Loop.register("Gun Drop Radar", GameMode.gunStep, { keep = true })
 end
 
 local function onCharacterAdded(char)
@@ -3889,7 +4221,7 @@ local function buildMain()
     create("UIGradient", { Color = ColorSequence.new(Theme.Accent, Theme.Accent2), Rotation = 0 }, logoText)
     local verLabel = create("TextLabel", {
         Position = UDim2.fromOffset(16, 36), Size = UDim2.new(1, -32, 0, 14),
-        BackgroundTransparency = 1, Text = "v2.3  •  PRO", TextSize = 10,
+        BackgroundTransparency = 1, Text = "v2.6  •  PRO", TextSize = 10,
         TextColor3 = Theme.TextFaint, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
     }, logo)
     verLabel:SetAttribute("NoBoost", true)
@@ -4459,6 +4791,52 @@ local function buildMain()
         "Tip: with Player ESP on, Role Radar recolors the ESP highlight instead of adding a second outline.",
         Theme.Off)
 
+    createSection(gamePage, "Sheriff Gun Tracker")
+    createToggle(gamePage, {
+        key = "mm2GunRadar", name = "Dropped Gun Radar",
+        desc = "Sheriff dies -> gun drops -> shows its exact location",
+        tip = "Tracks the REAL dropped gun only: MM2 spawns one part called GunDrop the instant the sheriff dies, and nothing else is ever tagged. Through-wall highlight, live distance tag, on-screen pin with the world coordinates, and exactly one toast per drop. Everything clears when the round ends.",
+        accent = Theme.Accent,
+        callback = featureCallback("Gun Radar", Features.mm2GunRadar),
+    })
+    createButton(gamePage, "Teleport To Dropped Gun", Theme.Accent,
+        "Snaps you onto the dropped gun.",
+        function() GameMode.gotoGun() end)
+
+    local gunDbgCard = createCard(gamePage, "GunDebug", 74, Theme.Off)
+    gunDbgCard:SetAttribute("search", "gun radar debug gundrop status state readout")
+    cardLabels(gunDbgCard, "Gun Radar Status", "Live readout - if this says NONE the gun is not on the ground")
+    local gunDbg = create("TextLabel", {
+        Position = UDim2.new(0, 14, 0, 50), Size = UDim2.new(1, -28, 1, -58),
+        BackgroundTransparency = 1, Text = "-", TextSize = 12, TextColor3 = Theme.TextDim,
+        TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+    }, gunDbgCard)
+    Loop.register("Gun Debug", function()
+        if not gunDbg.Parent then return end
+        local d = workspace:FindFirstChild("GunDrop")
+        local _, _, hrp = getCharacterParts()
+        local dist = "-"
+        if d and d:IsA("BasePart") and hrp then
+            dist = math.floor((d.Position - hrp.Position).Magnitude) .. "s"
+        end
+        gunDbg.Text = string.format("GunDrop: %s   dist %s   tracked %s   round %s   fallback %s",
+            d and d.ClassName or "NONE", dist, GameMode.gunDrop and "YES" or "no",
+            GameMode.armed and "live" or "idle", tostring(GameMode.gunUseFallback))
+    end, { interval = 0.25, keep = true })
+
+    createButton(gamePage, "Rescan For Dropped Gun", Theme.Accent2,
+        "Force-checks workspace right now and reports what it sees.", function()
+            GameMode.gunUseFallback = true
+            local d = workspace:FindFirstChild("GunDrop")
+            if d and d:IsA("BasePart") then
+                Toast.show(string.format("GunDrop found at X %d Y %d Z %d", math.floor(d.Position.X),
+                    math.floor(d.Position.Y), math.floor(d.Position.Z)), GameMode.GUN_COLOR, 4)
+            else
+                Toast.show("No GunDrop in workspace right now (sheriff alive / round over)", Theme.Off, 3.5)
+            end
+        end)
+
     createSection(gamePage, "Coins")
     createToggle(gamePage, {
         key = "mm2Coins", name = "Coin Farmer (Auto Pull)",
@@ -4802,7 +5180,8 @@ local function buildMain()
         speedLegacy = "Legacy", smartHop = "Smart", auraPlayers = "AuraP", fallRescue = "Rescue",
         teamCheck = "Team", fovCircle = "FOV", hitbox = "Hitbox", autoClick = "Click",
         aimPredict = "Lead", freecam = "Cam", autoJump = "Jump", antiFling = "Fling",
-        espBox = "Box", mm2Roles = "Roles", mm2Notify = "Alerts", mm2Coins = "Coins" }
+        espBox = "Box", mm2Roles = "Roles", mm2Notify = "Alerts", mm2Coins = "Coins",
+        mm2GunRadar = "Gun" }
 
     local function getPing()
         local ok, v = pcall(function()
@@ -6129,6 +6508,7 @@ local function buildMain()
         pcall(function() UI.toggles.mm2Roles.Set(false, true) end)
         pcall(function() UI.toggles.mm2Notify.Set(false, true) end)
         pcall(function() UI.toggles.mm2Coins.Set(false, true) end)
+        pcall(function() UI.toggles.mm2GunRadar.Set(false, true) end)
         pcall(function() UI.sliders.aimFov.Set(25) end)
         pcall(function() UI.sliders.aimRange.Set(150) end)
         pcall(function() UI.sliders.aimSmooth.Set(8) end)
@@ -6563,6 +6943,7 @@ local function buildMain()
         freecam = "freecam", jump = "autoJump", fling = "antiFling", box = "espBox", lead = "aimPredict",
         roles = "mm2Roles", mm2 = "mm2Roles", alerts = "mm2Notify", coins = "mm2Coins",
         coin = "mm2Coins", coinfarm = "mm2Coins",
+        gun = "mm2GunRadar", gunradar = "mm2GunRadar", gundrop = "mm2GunRadar", sheriff = "mm2GunRadar",
     }
     local function runToggle(key, arg)
         local t = UI.toggles[key]
@@ -6609,6 +6990,8 @@ local function buildMain()
             return function() Aim.clearPin() end
         elseif cmd == "gotocam" then
             return function() Freecam.goto() end
+        elseif cmd == "gotogun" or cmd == "gunnow" then
+            return function() GameMode.gotoGun() end
         elseif cmd == "games" then
             return function() selectTab("Game Modes") end
         elseif (cmd == "speed" or cmd == "flyspeed") and tonumber(a1) then
@@ -6639,7 +7022,7 @@ local function buildMain()
             return function() setWindowVisible(false) end
         elseif cmd == "help" then
             return function()
-                Toast.show("Commands: fly god invis esp aura noclip afk fog bright fps hud aim team fov hitbox click cam jump fling box lead uname sleep smart legacy rescue roles alerts coins • noob • theme <name> • hop [random] • rejoin • jobid • servers • games • pin • unpin • gotocam • speed N • brake N • aura N • coinrange N • noobage N • aimfov N • aimrange N • micro N • tp N • setwp N • profile N", Theme.Accent, 6)
+                Toast.show("Commands: fly god invis esp aura noclip afk fog bright fps hud aim team fov hitbox click cam jump fling box lead uname sleep smart legacy rescue roles alerts coins gun • noob • theme <name> • hop [random] • rejoin • jobid • servers • games • pin • unpin • gotogun • gotocam • speed N • brake N • aura N • coinrange N • noobage N • aimfov N • aimrange N • micro N • tp N • setwp N • profile N", Theme.Accent, 6)
             end
         end
         return nil
@@ -6734,7 +7117,7 @@ local function buildMain()
 
     Env.startLoop()
     staggerIn(tabs.Movement.page.frame)
-    Toast.show("EKANTO v2.3 loaded. " .. Cfg.keys.toggleUI .. " hides, " .. Cfg.keys.minimize
+    Toast.show("EKANTO v2.6 loaded. " .. Cfg.keys.toggleUI .. " hides, " .. Cfg.keys.minimize
         .. " minimizes, " .. Cfg.keys.fly .. " flies, " .. Cfg.keys.freecam .. " freecam, "
         .. (Cfg.keys.aimLock or "LeftAlt") .. " aims.",
         Theme.Accent2, 4.5)
@@ -6885,7 +7268,7 @@ local function buildGate()
     }, KeyFrame)
     local shellSub = create("TextLabel", {
         Position = UDim2.new(0, 0, 0, 38), Size = UDim2.new(1, 0, 0, 14),
-        BackgroundTransparency = 1, Text = "v2.3  •  PREMIUM ACCESS", TextSize = 10,
+        BackgroundTransparency = 1, Text = "v2.6  •  PREMIUM ACCESS", TextSize = 10,
         TextColor3 = Theme.TextFaint, ZIndex = 2,
     }, KeyFrame)
     shellSub:SetAttribute("NoBoost", true)
@@ -6904,7 +7287,7 @@ local function buildGate()
         BackgroundTransparency = 1, ZIndex = 2,
     }, KeyFrame)
     local bootLines = {
-        "> EKANTO SECURE SHELL V2.3",
+        "> EKANTO SECURE SHELL V2.6",
         "> SWEPT COLLISION MODULE ... OK",
         "> AUTH REQUIRED // AWAITING KEY",
     }
