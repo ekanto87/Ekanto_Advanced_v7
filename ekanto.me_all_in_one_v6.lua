@@ -198,7 +198,7 @@ local DEFAULT_CONFIG = {
     autoJump = false, jumpPower = 0,
     antiFling = true,
     mm2Roles = false, mm2Notify = false, mm2Coins = false,
-    mm2CoinRange = 60, mm2CoinSpeed = 200,
+    mm2CoinRange = 700, mm2CoinSpeed = 400,
     mm2GunRadar = false,
     espTp = true,
     timeOfDay = 0, camFov = 0, gravity = 0,
@@ -871,7 +871,7 @@ local function applyConfigData(data)
     if type(data.auraRadius) == "number" then Cfg.auraRadius = math.clamp(math.floor(data.auraRadius + 0.5), 5, 60) end
     if type(data.hitboxScale) == "number" then Cfg.hitboxScale = math.clamp(data.hitboxScale, 1, 6) end
     if type(data.autoClickCps) == "number" then Cfg.autoClickCps = math.clamp(math.floor(data.autoClickCps + 0.5), 1, 60) end
-    if type(data.mm2CoinRange) == "number" then Cfg.mm2CoinRange = math.clamp(math.floor(data.mm2CoinRange + 0.5), 10, 200) end
+    if type(data.mm2CoinRange) == "number" then Cfg.mm2CoinRange = math.clamp(math.floor(data.mm2CoinRange + 0.5), 10, 2000) end
     if type(data.mm2CoinSpeed) == "number" then Cfg.mm2CoinSpeed = math.clamp(math.floor(data.mm2CoinSpeed + 0.5), 20, 500) end
     if type(data.espDistance) == "number" then Cfg.espDistance = math.clamp(math.floor(data.espDistance + 0.5), 0, 2000) end
     if type(data.jumpPower) == "number" then Cfg.jumpPower = math.clamp(math.floor(data.jumpPower + 0.5), 0, 500) end
@@ -1538,6 +1538,27 @@ local Speed = {
 local sweepParams = RaycastParams.new()
 sweepParams.FilterType = Enum.RaycastFilterType.Exclude
 sweepParams.IgnoreWater = true
+-- coins, map-vote pads and other touch triggers are CanCollide = false: the speed
+-- sweep must walk straight through them instead of treating them as a step to climb
+sweepParams.RespectCanCollide = true
+
+-- raycast for the speed sweep that also skips small pickups (coins etc.) even if the
+-- game left them collidable, so touching them never lifts you up
+function Speed.cast(origin, vec)
+    local hit
+    for _ = 1, 4 do
+        hit = workspace:Raycast(origin, vec, sweepParams)
+        if not hit then return nil end
+        local inst = hit.Instance
+        local sz = inst.Size
+        local tiny = sz.X < 2.5 and sz.Y < 2.5 and sz.Z < 2.5
+        if inst.CanCollide and not tiny then return hit end
+        local list = sweepParams.FilterDescendantsInstances
+        table.insert(list, inst)
+        sweepParams.FilterDescendantsInstances = list
+    end
+    return nil
+end
 
 function Speed.reset()
     Speed.acc, Speed.phase, Speed.tick = 0, 0, 0
@@ -1554,7 +1575,7 @@ end
 
 function Speed.calcGroundOff(char, hrp)
     sweepParams.FilterDescendantsInstances = { char }
-    local d = workspace:Raycast(hrp.Position + Vector3.new(0, 2, 0), Vector3.new(0, -16, 0), sweepParams)
+    local d = Speed.cast(hrp.Position + Vector3.new(0, 2, 0), Vector3.new(0, -16, 0))
     Speed.groundOff = d and math.clamp(hrp.Position.Y - d.Position.Y, 2, 6) or 3
 end
 
@@ -1564,13 +1585,13 @@ function Speed.sweep(char, hrp, dir, dist)
 
     local base = hrp.Position
     local origin = base + Vector3.new(0, 0.75, 0)
-    local hit = workspace:Raycast(origin, dir * (dist + 0.45), sweepParams)
+    local hit = Speed.cast(origin, dir * (dist + 0.45))
 
     if hit and hit.Normal.Y < 0.5 then
-        local over = workspace:Raycast(hit.Position + Vector3.new(0, 2.9, 0), dir * (dist + 0.9), sweepParams)
+        local over = Speed.cast(hit.Position + Vector3.new(0, 2.9, 0), dir * (dist + 0.9))
         if not over then
-            local down = workspace:Raycast(hit.Position + dir * 0.9 + Vector3.new(0, 3.6, 0),
-                Vector3.new(0, -9, 0), sweepParams)
+            local down = Speed.cast(hit.Position + dir * 0.9 + Vector3.new(0, 3.6, 0),
+                Vector3.new(0, -9, 0))
             if down and (down.Position.Y - base.Y) < 3.6 then
                 local cf = hrp.CFrame
                 local targetY = down.Position.Y + Speed.groundOff
@@ -1593,7 +1614,7 @@ function Speed.sweep(char, hrp, dir, dist)
 
     hrp.CFrame = hrp.CFrame + dir * dist
     if hit then
-        local down = workspace:Raycast(hrp.Position + Vector3.new(0, 4.5, 0), Vector3.new(0, -10, 0), sweepParams)
+        local down = Speed.cast(hrp.Position + Vector3.new(0, 4.5, 0), Vector3.new(0, -10, 0))
         if down then
             local targetY = down.Position.Y + Speed.groundOff
             if math.abs(targetY - hrp.Position.Y) < 4.5 then
@@ -2238,55 +2259,113 @@ local COIN_NAMES = { coin = true, coins = true, cash = true, money = true, gem =
 
 local function isCoin(inst)
     if not inst:IsA("BasePart") then return false end
-    return COIN_NAMES[string.lower(inst.Name)] == true
+    local l = string.lower(inst.Name)
+    if COIN_NAMES[l] then return true end
+    -- MM2 names its coins things like "Coin_Server", so match on the word itself
+    if string.find(l, "coin", 1, true) and not string.find(l, "container", 1, true) then
+        local m = inst:FindFirstAncestorOfClass("Model")
+        if m and Players:GetPlayerFromCharacter(m) then return false end
+        return true
+    end
+    return false
 end
 
-function GameMode.scanCoins()
-    local out = {}
+GameMode.coinBox = nil
+GameMode.boxAt = 0
+
+-- MM2 keeps every coin of the round inside one "CoinContainer", sitting directly in
+-- the workspace or inside the map model. Only two levels are checked, so finding it
+-- costs next to nothing (no walk over the whole map).
+function GameMode.findCoinBox()
+    if GameMode.coinBox and GameMode.coinBox.Parent then return GameMode.coinBox end
+    GameMode.coinBox = nil
+    local now = os.clock()
+    if now - GameMode.boxAt < 1.5 then return nil end
+    GameMode.boxAt = now
+    local direct = workspace:FindFirstChild("CoinContainer")
+    if direct then GameMode.coinBox = direct return direct end
     for _, c in ipairs(workspace:GetChildren()) do
-        if isCoin(c) then
-            out[#out + 1] = c
-        elseif c:IsA("Folder") or c:IsA("Model") then
-            if string.find(string.lower(c.Name), "coin", 1, true) then
-                for _, d in ipairs(c:GetChildren()) do
-                    if isCoin(d) then out[#out + 1] = d end
-                end
-            end
+        if c:IsA("Model") or c:IsA("Folder") then
+            local box = c:FindFirstChild("CoinContainer")
+            if box then GameMode.coinBox = box return box end
         end
     end
-    if #out == 0 and (os.clock() - GameMode.deepAt) > 2 then
-        GameMode.deepAt = os.clock()
+    return nil
+end
+
+-- force = the "Scan For Coins Now" button: allowed to do the slow whole-map search once
+function GameMode.scanCoins(force)
+    if force then GameMode.boxAt = 0 end
+    local box = GameMode.findCoinBox()
+    if box then
+        local out = {}
+        for _, c in ipairs(box:GetChildren()) do
+            if c:IsA("BasePart") then out[#out + 1] = c end
+        end
+        GameMode.coins = out
+        return #out
+    end
+    if force then
+        local out = {}
         for _, d in ipairs(workspace:GetDescendants()) do
             if isCoin(d) then out[#out + 1] = d end
         end
+        GameMode.coins = out
+        return #out
     end
-    if #out > 0 then GameMode.coins = out end
-    return #out
+    return #GameMode.coins
 end
+
+GameMode.coinTouched = setmetatable({}, { __mode = "k" })
 
 function GameMode.coinStep(dt)
     if not Cfg.mm2Coins then return end
     local _, hum, hrp = getCharacterParts()
     if not hrp or not hum or hum.Health <= 0 then return end
     local now = os.clock()
-    if now - GameMode.coinScanAt > 0.6 then
+    if now - GameMode.coinScanAt > 0.5 then
         GameMode.coinScanAt = now
         GameMode.scanCoins()
     end
+    local coins = GameMode.coins
+    if #coins == 0 then return end
     local range = Cfg.mm2CoinRange or 60
     local speed = Cfg.mm2CoinSpeed or 200
     local origin = hrp.Position
-    for _, coin in ipairs(GameMode.coins) do
+    local fti = (typeof(firetouchinterest) == "function") and firetouchinterest or nil
+
+    local near, n = {}, 0
+    for _, coin in ipairs(coins) do
         if coin.Parent then
-            local delta = origin - coin.Position
-            local dist = delta.Magnitude
-            if dist <= range and dist > 0.01 then
-                if dist < 4.5 then
-                    coin.CFrame = CFrame.new(origin)
-                else
-                    coin.CFrame = CFrame.new(coin.Position + delta.Unit * math.min(speed * dt, dist - 3))
-                end
+            local dist = (origin - coin.Position).Magnitude
+            if dist <= range then
+                n += 1
+                near[n] = { coin = coin, dist = dist }
             end
+        end
+    end
+    if n == 0 then return end
+    table.sort(near, function(x, y) return x.dist < y.dist end)
+
+    local fired = 0
+    for i = 1, n do
+        local e = near[i]
+        local coin, dist = e.coin, e.dist
+        -- pull the closest few toward you (cheap: only a handful of CFrame writes)
+        if i <= 6 and dist > 0.01 then
+            if dist < 4.5 then
+                coin.CFrame = CFrame.new(origin)
+            else
+                local dir = (origin - coin.Position).Unit
+                coin.CFrame = CFrame.new(coin.Position + dir * math.min(speed * dt, dist - 3))
+            end
+        end
+        -- tell the server about the touch, nearest first, from any distance in range
+        if fti and fired < 6 and (GameMode.coinTouched[coin] or 0) + 0.35 < now then
+            GameMode.coinTouched[coin] = now
+            fired += 1
+            pcall(fti, hrp, coin, 0)
+            pcall(fti, hrp, coin, 1)
         end
     end
 end
@@ -2356,6 +2435,11 @@ function GameMode.tryAlert()
     local drop = GameMode.gunDrop
     if not (drop and drop.Parent) then return end
     if drop == GameMode.alertDrop then return end
+    if GameMode.markActive and GameMode.alertDrop then
+        -- same drop, the mark just moved onto the real gun
+        GameMode.alertDrop = drop
+        return
+    end
 
     local d = GameMode.lastDeath
     if not d then
@@ -2369,22 +2453,37 @@ function GameMode.tryAlert()
             end
         end
     end
-    if not d or math.abs(d.time - GameMode.dropTime) > 5 then return end
+    -- the game's own "GunDrop" part only ever exists after a gun holder died, so it is
+    -- trusted even if the death event itself was missed
+    local nm = string.lower(drop.Name)
+    local pn = drop.Parent and string.lower(drop.Parent.Name) or ""
+    local strict = string.find(nm, "gundrop", 1, true) or string.find(pn, "gundrop", 1, true)
+    -- only the REAL gun: the game's own GunDrop part (it only exists once whoever
+    -- held the gun died), or a gun that appeared right when a gun holder died.
+    -- Ordinary players dying never mark anything.
+    if not d or math.abs(d.time - GameMode.dropTime) > 5 then
+        if not strict then return end
+        d = nil
+    end
 
     GameMode.lastDeath = nil
     GameMode.alertDrop = drop
     GameMode.alertTime = os.clock()
     GameMode.markActive = true
     GameMode.gunGone = 0
-    local isSheriff = (d.player == GameMode.realSheriff) and not GameMode.gunAlerted
+    local isSheriff = d and (d.player == GameMode.realSheriff) and not GameMode.gunAlerted
     GameMode.gunAlerted = true
-    local who = d.player.DisplayName or d.player.Name
+    local head
+    if d then
+        head = (isSheriff and "SHERIFF " or "HERO ") .. string.upper(d.player.DisplayName or d.player.Name) .. " DIED"
+    else
+        head = "GUN DROPPED"
+    end
     local _, _, hrp = getCharacterParts()
     local p = drop.Position
     local dist = hrp and math.floor((p - hrp.Position).Magnitude) or 0
-    Toast.show(string.format("%s %s DIED  •  GUN DROPPED  •  %d studs  •  X %d  Y %d  Z %d",
-        isSheriff and "SHERIFF" or "HERO", string.upper(who), dist,
-        math.floor(p.X), math.floor(p.Y), math.floor(p.Z)), GameMode.GUN_COLOR, 6)
+    Toast.show(string.format("%s  •  GUN DROPPED  •  %d studs  •  X %d  Y %d  Z %d",
+        head, dist, math.floor(p.X), math.floor(p.Y), math.floor(p.Z)), GameMode.GUN_COLOR, 6)
 end
 
 function GameMode.gunNamed(name)
@@ -2428,24 +2527,57 @@ function GameMode.gunPart(inst)
     return nil
 end
 
-function GameMode.findGunDrop()
-    local direct = workspace:FindFirstChild("GunDrop")
-    if direct then
-        local part = GameMode.gunPart(direct)
-        if part then
-            GameMode.gunUseFallback = false
-            return part
-        end
+-- ---------- real vs fake gun ----------
+-- When the gun drops, a fake copy falls far down while the real one stays up.
+-- A gun is fake once it sank well below the spot where it first appeared.
+-- (The real gun also drops a little out of the hand, so a small fall is fine.)
+GameMode.gunSpawnY = setmetatable({}, { __mode = "k" })
+GameMode.fellParts = setmetatable({}, { __mode = "k" })
+GameMode.FAKE_FALL = 15
+
+function GameMode.gunFake(part)
+    if not part or not part.Parent then return true end
+    if GameMode.fellParts[part] then return true end
+    local y = part.Position.Y
+    local sy = GameMode.gunSpawnY[part]
+    if not sy then
+        GameMode.gunSpawnY[part] = y
+        return false
     end
-    for _, c in ipairs(workspace:GetChildren()) do
-        if type(c.Name) == "string" and string.find(string.lower(c.Name), "gundrop", 1, true) then
-            local part = GameMode.gunPart(c)
-            if part then
-                GameMode.gunUseFallback = false
-                return part
+    if y < sy - GameMode.FAKE_FALL then
+        GameMode.fellParts[part] = true
+        return true
+    end
+    return false
+end
+
+-- of two candidates, the real one is the non-fake one, then the higher one
+function GameMode.gunPick(a, b)
+    if not a then return b end
+    if not b then return a end
+    local fa, fb = GameMode.gunFake(a), GameMode.gunFake(b)
+    if fa ~= fb then return fa and b or a end
+    return (b.Position.Y > a.Position.Y + 1) and b or a
+end
+
+function GameMode.findGunDrop()
+    local now = os.clock()
+    if now - (GameMode.gdScanAt or 0) > 0.2 then
+        GameMode.gdScanAt = now
+        local best = nil
+        for _, c in ipairs(workspace:GetChildren()) do
+            if type(c.Name) == "string" and string.find(string.lower(c.Name), "gundrop", 1, true) then
+                local part = GameMode.gunPart(c)
+                if part then
+                    GameMode.gunUseFallback = false
+                    best = GameMode.gunPick(best, part)
+                end
             end
         end
+        GameMode.gdCache = best
     end
+    local cached = GameMode.gdCache
+    if cached and cached.Parent and not GameMode.gunHeld(cached) and not GameMode.gunFake(cached) then return cached end
     return nil
 end
 
@@ -2457,9 +2589,12 @@ function GameMode.findFallbackGun()
     local best, bestD = nil, math.huge
     local function consider(inst)
         if not inst.Parent or GameMode.gunHeld(inst) then return end
+        local body = inst:FindFirstAncestorOfClass("Model")
+        if (inst:IsA("Model") and inst:FindFirstChildOfClass("Humanoid"))
+            or (body and body:FindFirstChildOfClass("Humanoid")) then return end
         if not GameMode.gunNamed(inst.Name) then return end
         local part = GameMode.gunPart(inst)
-        if not part or GameMode.gunInHand(part) then return end
+        if not part or GameMode.gunInHand(part) or GameMode.gunFake(part) then return end
         local d = origin and (part.Position - origin).Magnitude or 0
         if d < bestD then best, bestD = part, d end
     end
@@ -2560,8 +2695,8 @@ function GameMode.gunIndicator()
 end
 
 function GameMode.gotoGun()
-    local drop = GameMode.markActive and GameMode.gunDrop or nil
-    if not (drop and drop.Parent) then drop = nil end
+    local drop = GameMode.gunDrop or GameMode.alertDrop
+    if not (drop and drop.Parent) or GameMode.gunHeld(drop) or GameMode.gunFake(drop) then drop = nil end
     if not drop then
         Toast.show("No dropped gun on the ground right now", Theme.Red, 2.2)
         return
@@ -2592,8 +2727,30 @@ function GameMode.gunStep(dt)
     if not Cfg.mm2GunRadar then return end
 
     local found = GameMode.findGunDrop()
-    if not found and GameMode.gunUseFallback and GameMode.armed then
-        found = GameMode.findFallbackGun()
+    if not found and GameMode.gunUseFallback and (GameMode.armed or GameMode.markActive) then
+        local nowc = os.clock()
+        if nowc - (GameMode.fbAt or 0) > 0.4 then
+            GameMode.fbAt = nowc
+            GameMode.fbPart = GameMode.findFallbackGun()
+        end
+        found = GameMode.fbPart
+        if found and not found.Parent then found = nil; GameMode.fbPart = nil end
+    end
+    -- never switch the mark onto a fake / lower copy while the real one is still there
+    do
+        local ad = GameMode.alertDrop
+        if found and GameMode.gunFake(found) then found = nil end
+        if GameMode.markActive and ad and ad.Parent and not GameMode.gunHeld(ad)
+            and not GameMode.gunFake(ad) and found and found ~= ad
+            and found.Position.Y < ad.Position.Y - 3 then
+            found = ad
+        end
+    end
+    -- a marked gun that still lies on the ground stays tracked even if a scan misses it;
+    -- it only ends when the part is destroyed or somebody picks it up
+    if not found and GameMode.markActive then
+        local ad = GameMode.alertDrop
+        if ad and ad.Parent and not GameMode.gunHeld(ad) and not GameMode.gunFake(ad) then found = ad end
     end
 
     -- Between rounds the game removes GunDrop, so after a few quiet seconds we drop
@@ -2621,11 +2778,16 @@ function GameMode.gunStep(dt)
 
     -- The mark stays for as long as the gun lies on the ground, even if the game swaps
     -- the part. It only ends once the gun has been gone for a moment (picked up).
+    if found and GameMode.markActive then GameMode.alertDrop = found end
     if found then
         GameMode.gunGone = 0
     elseif GameMode.markActive then
         GameMode.gunGone += dt
         if GameMode.gunGone > 1.5 then
+            -- picked up: forget where the real gun first fell, so if the game reuses
+            -- the same part for the next drop it is judged fresh (the fake stays fake)
+            local ad = GameMode.alertDrop
+            if ad then GameMode.gunSpawnY[ad] = nil end
             GameMode.markActive = false
             GameMode.alertDrop = nil
         end
@@ -3656,7 +3818,7 @@ function Features.mm2Notify(on) Cfg.mm2Notify = on end
 
 function Features.mm2Coins(on)
     Cfg.mm2Coins = on
-    if on then GameMode.scanCoins() else GameMode.coins = {} end
+    if on then GameMode.scanCoins(true) else GameMode.coins = {} end
 end
 
 function Features.mm2GunRadar(on)
@@ -3750,7 +3912,7 @@ local function registerGameplayLoops()
     Loop.register("Jump", jumpStep, { keep = true })
     Loop.register("Auto Clicker", autoClickStep, { feature = "autoClick" })
     Loop.register("Game Mode Roles", GameMode.refresh, { interval = 0.15, keep = true })
-    Loop.register("Coin Farmer", GameMode.coinStep, { keep = true })
+    Loop.register("Coin Farmer", GameMode.coinStep, { keep = true, interval = 0.05 })
     Loop.register("Gun Drop Radar", GameMode.gunStep, { keep = true })
 end
 
@@ -5167,9 +5329,9 @@ local function buildMain()
         callback = featureCallback("Coin Farmer", Features.mm2Coins),
     })
     createSlider(gamePage, {
-        key = "mm2CoinRange", name = "Coin Pull Range", desc = "How far coins are grabbed from • 10 - 200 studs",
+        key = "mm2CoinRange", name = "Coin Pull Range", desc = "How far coins are grabbed from • 10 - 2000 studs",
         tip = "Only coins inside this radius get pulled.",
-        min = 10, max = 200, value = Cfg.mm2CoinRange, accent = Theme.Accent,
+        min = 10, max = 2000, value = Cfg.mm2CoinRange, accent = Theme.Accent,
         onChange = function(v) Cfg.mm2CoinRange = v; scheduleSave() end,
     })
     createSlider(gamePage, {
@@ -5180,7 +5342,7 @@ local function buildMain()
     })
     createButton(gamePage, "Scan For Coins Now", Theme.Accent,
         "Refreshes the tracked coin list immediately.", function()
-            local n = GameMode.scanCoins()
+            local n = GameMode.scanCoins(true)
             Toast.show(n .. " coin(s) tracked", Theme.Accent2, 2)
         end)
 
@@ -6806,8 +6968,8 @@ local function buildMain()
         pcall(function() UI.sliders.hitboxScale.Set(2) end)
         pcall(function() UI.sliders.autoClickCps.Set(10) end)
         pcall(function() UI.sliders.espDistance.Set(0) end)
-        pcall(function() UI.sliders.mm2CoinRange.Set(60) end)
-        pcall(function() UI.sliders.mm2CoinSpeed.Set(200) end)
+        pcall(function() UI.sliders.mm2CoinRange.Set(700) end)
+        pcall(function() UI.sliders.mm2CoinSpeed.Set(400) end)
         pcall(function() UI.sliders.jumpPower.Set(0) end)
         pcall(function() UI.toggles.liteUI.Set(false, true) end)
         pcall(function() UI.toggles.perfGuard.Set(false, true) end)
