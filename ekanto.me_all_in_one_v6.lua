@@ -2322,8 +2322,12 @@ GameMode.dropTime = 0
 GameMode.gunAlerted = false
 GameMode.alertDrop = nil
 GameMode.alertTime = 0
+GameMode.markActive = false
+GameMode.gunGone = 0
 
 function GameMode.resetSheriff()
+    GameMode.markActive = false
+    GameMode.gunGone = 0
     GameMode.alertDrop = nil
     GameMode.alertTime = 0
     GameMode.realSheriff = nil
@@ -2352,12 +2356,6 @@ function GameMode.tryAlert()
     local drop = GameMode.gunDrop
     if not (drop and drop.Parent) then return end
     if drop == GameMode.alertDrop then return end
-    -- the marked part can be swapped for the real GunDrop (or get destroyed) a moment
-    -- after the death, so keep following whatever the current drop is for a few seconds
-    if GameMode.alertDrop and os.clock() - GameMode.alertTime < 10 then
-        GameMode.alertDrop = drop
-        return
-    end
 
     local d = GameMode.lastDeath
     if not d then
@@ -2376,6 +2374,8 @@ function GameMode.tryAlert()
     GameMode.lastDeath = nil
     GameMode.alertDrop = drop
     GameMode.alertTime = os.clock()
+    GameMode.markActive = true
+    GameMode.gunGone = 0
     local isSheriff = (d.player == GameMode.realSheriff) and not GameMode.gunAlerted
     GameMode.gunAlerted = true
     local who = d.player.DisplayName or d.player.Name
@@ -2560,7 +2560,7 @@ function GameMode.gunIndicator()
 end
 
 function GameMode.gotoGun()
-    local drop = GameMode.alertDrop
+    local drop = GameMode.markActive and GameMode.gunDrop or nil
     if not (drop and drop.Parent) then drop = nil end
     if not drop then
         Toast.show("No dropped gun on the ground right now", Theme.Red, 2.2)
@@ -2619,6 +2619,18 @@ function GameMode.gunStep(dt)
     -- the drop can appear a moment before the death registers, so keep checking
     if found then GameMode.tryAlert() end
 
+    -- The mark stays for as long as the gun lies on the ground, even if the game swaps
+    -- the part. It only ends once the gun has been gone for a moment (picked up).
+    if found then
+        GameMode.gunGone = 0
+    elseif GameMode.markActive then
+        GameMode.gunGone += dt
+        if GameMode.gunGone > 1.5 then
+            GameMode.markActive = false
+            GameMode.alertDrop = nil
+        end
+    end
+
     local drop = GameMode.gunDrop
     if not (drop and drop.Parent) then
         GameMode.gunDrop = nil
@@ -2627,7 +2639,7 @@ function GameMode.gunStep(dt)
         return
     end
     -- only the gun that fell when the REAL sheriff died is ever shown
-    if drop ~= GameMode.alertDrop then
+    if not GameMode.markActive then
         GameMode.gunDropMark()
         if GameMode.gunPin then GameMode.gunPin.Visible = false end
         return
