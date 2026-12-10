@@ -1,5 +1,5 @@
 --[[
-    EKANTO V2.6 "AURORA"  —  PREMIUM UI BUILD + MOVEMENT HARDENING
+    EKANTO V2.7 "AURORA"  —  PREMIUM UI BUILD + MOVEMENT HARDENING
     + ADVANCED COMBAT (team check, fov circle, hitbox, prediction)
     + FREECAM / AUTOCLICK / PLAYER LIST / WORLD CONTROLS
     + GATE PREMIUM ANIMATED BACKDROP
@@ -8,6 +8,9 @@
     + NOOB SERVER SNIPER: post-join account-age scan + auto re-hop
     + freecam: mouse lock fixed, body frozen, shift hides bottom strip
     + fly: E/Q/Shift vertical removed (Space = up only)
+    + AIM HARDENED: Last-priority bind, instant shot on acquire, lead clamp,
+      wall check, multi-part fallback (hits actually register)
+    + ESP CLICK-TELEPORT: tap the tag above a player to warp to them
 ]]
 
 -- ============================================================
@@ -41,7 +44,7 @@ local KEY_REMEMBER_SECONDS = 3600
 local GUI_NAME = "EkantoCyberPanel"
 local CONFIG_FILE = "EkantoConfig.json"
 local GAME_CONFIG_FILE = "EkantoConfig_" .. tostring(game.PlaceId) .. ".json"
-local CONFIG_VERSION = 9
+local CONFIG_VERSION = 11
 local INSTAGRAM_URL = "https://instagram.com"
 
 local Theme = {
@@ -155,6 +158,8 @@ local SPARK_SAMPLES = 60
 
 local FREECAM_MIN, FREECAM_MAX = 10, 400
 
+local AIM_FIRE_INTERVAL = 0.055
+
 local SOUND_IDS = {
     hover = { id = "rbxasset://sounds/clickfast.wav", vol = 0.10, pitch = 1.9 },
     click = { id = "rbxasset://sounds/button.wav",    vol = 0.20, pitch = 1.0 },
@@ -167,12 +172,13 @@ local SOUND_IDS = {
 -- ============================================================
 local TOGGLE_KEYS = { "fly", "godMode", "invisible", "esp", "aura", "optimizer", "noFog", "fullBright",
     "noclip", "antiAfk", "espInfo", "espUsername", "espBox", "aimLock", "aimHead", "aimNpc", "aimFire",
-    "aimPredict", "netSleep", "speedLegacy", "smartHop", "auraPlayers", "fallRescue",
+    "aimPredict", "aimWallCheck", "netSleep", "speedLegacy", "smartHop", "auraPlayers", "fallRescue",
     "teamCheck", "fovCircle", "hitbox", "autoClick", "freecam", "autoJump", "antiFling",
-    "mm2Roles", "mm2Notify", "mm2Coins", "mm2GunRadar" }
+    "mm2Roles", "mm2Notify", "mm2Coins", "mm2GunRadar", "espTp" }
 local PASSIVE_RESTORE = { godMode = true, invisible = true, esp = true,
     optimizer = true, noFog = true, fullBright = true, antiAfk = true, espInfo = true,
     espUsername = true, espBox = true, aimLock = true, aimHead = true, aimNpc = true, aimFire = true,
+    aimWallCheck = true,
     netSleep = true, smartHop = true, auraPlayers = true, fallRescue = true,
     teamCheck = true, fovCircle = true, antiFling = true,
     mm2Roles = true, mm2Notify = true, mm2Coins = true, mm2GunRadar = true }
@@ -183,8 +189,8 @@ local DEFAULT_CONFIG = {
     aura = false, optimizer = false, noFog = false, fullBright = false,
     noclip = false, antiAfk = false, espInfo = true,
     espUsername = false, espBox = false, espDistance = 0,
-    aimLock = false, aimFov = 25, aimSmooth = 8, aimHead = true, aimNpc = false, aimFire = false,
-    aimRange = 150, aimPredict = false,
+    aimLock = false, aimFov = 30, aimSmooth = 4, aimHead = true, aimNpc = false, aimFire = false,
+    aimRange = 200, aimPredict = true, aimWallCheck = false,
     teamCheck = false, fovCircle = true,
     hitbox = false, hitboxScale = 2,
     autoClick = false, autoClickCps = 10,
@@ -194,6 +200,7 @@ local DEFAULT_CONFIG = {
     mm2Roles = false, mm2Notify = false, mm2Coins = false,
     mm2CoinRange = 60, mm2CoinSpeed = 200,
     mm2GunRadar = false,
+    espTp = true,
     timeOfDay = 0, camFov = 0, gravity = 0,
     auraRadius = AURA_RADIUS_DEFAULT,
     microStep = 20, netSleep = true, speedLegacy = false, smartHop = true,
@@ -211,11 +218,11 @@ local DEFAULT_CONFIG = {
     noobMaxAge = 250, noobRatio = 60, hopMaxTries = 12,
     hopPending = false, hopTries = 0, hopVerify = false, hopBad = {},
     keys = { toggleUI = "RightControl", minimize = "M", fly = "F", noclip = "N", search = "Backquote",
-        aimLock = "LeftAlt", freecam = "V" },
+        aimLock = "LeftAlt", freecam = "V", espTp = "T" },
     profiles = {},
 }
 local DEFAULT_KEYS = { toggleUI = "RightControl", minimize = "M", fly = "F", noclip = "N", search = "Backquote",
-    aimLock = "LeftAlt", freecam = "V" }
+    aimLock = "LeftAlt", freecam = "V", espTp = "T" }
 local PROFILE_TOGGLES = { "godMode", "invisible", "esp", "optimizer", "noFog", "fullBright" }
 
 local function deepCopy(t)
@@ -652,6 +659,7 @@ local function makeDraggable(handle, target, onClick, bag, inertia)
                         lastPos = newPos
                     end
                     target.Position = UDim2.new(startPos.X.Scale, nx, startPos.Y.Scale, ny)
+                    clampOnScreen(target)
                 end
             end)
         end
@@ -825,6 +833,19 @@ local function migrateConfig(data)
         -- gun radar no longer uses the pull sliders / toggle
         data.mm2GunPull, data.mm2GunRange, data.mm2GunSpeed = nil, nil, nil
         v = 9
+    end
+    if v < 10 then
+        data.aimWallCheck = data.aimWallCheck == true
+        if type(data.aimSmooth) == "number" and data.aimSmooth > 8 then data.aimSmooth = 6 end
+        if type(data.aimRange) == "number" and data.aimRange < 200 then data.aimRange = 200 end
+        v = 10
+    end
+    if v < 11 then
+        data.espTp = data.espTp ~= false
+        if type(data.keys) == "table" then
+            data.keys.espTp = data.keys.espTp or DEFAULT_KEYS.espTp
+        end
+        v = 11
     end
     data.version = v
     return data
@@ -1863,6 +1884,32 @@ function ESP.colorFor(player)
     return Theme.Red
 end
 
+-- tap an ESP tag -> warp right behind that player
+function ESP.teleportTo(player)
+    local _, _, myHrp = getCharacterParts()
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not myHrp then
+        Toast.show("You have no character right now", Theme.Red, 2)
+        return
+    end
+    if not hrp then
+        Toast.show(player.DisplayName .. " has no character", Theme.Red, 2)
+        return
+    end
+    local target = hrp.CFrame * CFrame.new(0, 2.4, 3.6)
+    myHrp.CFrame = target
+    myHrp.AssemblyLinearVelocity = Vector3.zero
+    Speed.lastSafe = myHrp.Position
+    Toast.show("Teleported to " .. player.DisplayName, Theme.Accent2, 1.6)
+end
+
+function ESP.refreshTpButtons()
+    for _, t in pairs(ESP.tags) do
+        if t.tpBtn then t.tpBtn.Visible = Cfg.espTp == true end
+    end
+end
+
 function ESP.removeTag(player)
     local t = ESP.tags[player]
     if t then
@@ -1885,14 +1932,15 @@ function ESP.buildTag(player, char)
     local head = char:FindFirstChild("Head") or char:WaitForChild("HumanoidRootPart", 5)
     if not head or not ESP.folder then return end
     local gui = create("BillboardGui", {
-        Name = "EkantoTag", Adornee = head, Size = UDim2.fromOffset(120, 42),
-        StudsOffset = Vector3.new(0, 2.6, 0), AlwaysOnTop = true,
+        Name = "EkantoTag", Adornee = head, Size = UDim2.fromOffset(130, 70),
+        StudsOffset = Vector3.new(0, 3.0, 0), AlwaysOnTop = true,
         MaxDistance = math.huge,
         LightInfluence = 0, ResetOnSpawn = false, Enabled = Cfg.espInfo ~= false,
+        Active = true,
     }, ESP.folder)
     local function lbl(y, h, size, text, color)
         local l = create("TextLabel", {
-            Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, h),
+            Position = UDim2.fromOffset(0, y + 22), Size = UDim2.new(1, 0, 0, h),
             BackgroundTransparency = 1, Text = text, TextSize = size, TextColor3 = color,
             TextStrokeTransparency = 0.35, TextStrokeColor3 = Theme.Black,
         }, gui)
@@ -1902,7 +1950,7 @@ function ESP.buildTag(player, char)
     local nameLbl = lbl(0, 16, 14, ESP.nameOf(player), Theme.White)
     local distL = lbl(16, 14, 12, "", Theme.SubText)
     local bg = create("Frame", {
-        Position = UDim2.new(0.1, 0, 0, 34), Size = UDim2.new(0.8, 0, 0, 5),
+        Position = UDim2.new(0.1, 0, 0, 56), Size = UDim2.new(0.8, 0, 0, 5),
         BackgroundColor3 = Theme.Black, BackgroundTransparency = 0.25, BorderSizePixel = 0,
     }, gui)
     bg:SetAttribute("NoTheme", true)
@@ -1915,8 +1963,28 @@ function ESP.buildTag(player, char)
         BorderSizePixel = 0,
     }, ESP.folder)
     local boxStroke = addStroke(box, ESP.colorFor(player), 1.5, 0.15)
+
+    -- small TP button above the tag: ONLY this teleports (visible only while ESP TP is on)
+    local tpBtn = create("TextButton", {
+        Name = "TpButton", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0),
+        Size = UDim2.fromOffset(40, 18), BackgroundColor3 = Theme.Bg, BackgroundTransparency = 0.1,
+        BorderSizePixel = 0, Text = "TP", TextSize = 12, TextColor3 = Theme.Accent2,
+        AutoButtonColor = false, ZIndex = 20, Visible = Cfg.espTp == true,
+    })
+    tpBtn:SetAttribute("NoTheme", true); tpBtn:SetAttribute("NoFont", true); tpBtn:SetAttribute("NoBoost", true)
+    addCorner(tpBtn, 6)
+    local tpStroke = addStroke(tpBtn, Theme.Accent2, 1.2, 0.1)
+    tpStroke:SetAttribute("NoTheme", true)
+    tpBtn.Parent = gui
+
+    tpBtn.MouseButton1Click:Connect(function()
+        if not Cfg.espTp then return end
+        guard("ESP teleport", nil, ESP.teleportTo, player)
+    end)
+
     ESP.tags[player] = { gui = gui, distL = distL, fill = fill, arrow = arrow, char = char, box = box,
-        hum = char:FindFirstChildOfClass("Humanoid"), nameLbl = nameLbl, player = player, boxStroke = boxStroke }
+        hum = char:FindFirstChildOfClass("Humanoid"), nameLbl = nameLbl, player = player, boxStroke = boxStroke,
+        tpBtn = tpBtn }
 end
 
 function ESP.update()
@@ -1950,6 +2018,7 @@ function ESP.update()
                 if roleHl.FillColor ~= col then roleHl.FillColor = col end
             end
             t.gui.Enabled = visible and Cfg.espInfo ~= false
+            if t.tpBtn and t.tpBtn.Visible ~= (Cfg.espTp == true) then t.tpBtn.Visible = Cfg.espTp == true end
             if t.boxStroke then
                 local col = ESP.colorFor(player)
                 if t.boxStroke.Color ~= col then t.boxStroke.Color = col end
@@ -2150,6 +2219,7 @@ function GameMode.refresh()
             local prev = GameMode.roles[plr]
             if role ~= prev then
                 GameMode.roles[plr] = role
+                if role == "sheriff" then GameMode.trackSheriff(plr, char) end
                 if Cfg.mm2Notify and prev then
                     if role == "murderer" then
                         Toast.show(plr.DisplayName .. " picked up the KNIFE", ROLE_COLORS.murderer, 3.5)
@@ -2240,6 +2310,82 @@ GameMode.gunIdle = 0
 GameMode.gunRoundClosed = false
 GameMode.gunUseFallback = true
 GameMode.gunChildConn = nil
+
+-- ---------- gun holder tracking ----------
+-- Whoever holds the gun (the sheriff, or a hero who picked it up) is a "holder".
+-- A dropped gun is only marked when a HOLDER dies right around when it appears,
+-- so other players dying never marks anything.
+GameMode.realSheriff = nil
+GameMode.holders = {}
+GameMode.lastDeath = nil
+GameMode.dropTime = 0
+GameMode.gunAlerted = false
+GameMode.alertDrop = nil
+GameMode.alertTime = 0
+
+function GameMode.resetSheriff()
+    GameMode.alertDrop = nil
+    GameMode.alertTime = 0
+    GameMode.realSheriff = nil
+    GameMode.lastDeath = nil
+    GameMode.gunAlerted = false
+    for _, c in pairs(GameMode.holders) do
+        pcall(function() c:Disconnect() end)
+    end
+    GameMode.holders = {}
+end
+
+function GameMode.trackSheriff(plr, char)
+    if not GameMode.realSheriff then GameMode.realSheriff = plr end
+    if GameMode.holders[plr] then return end
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    GameMode.holders[plr] = track(hum.Died:Connect(function()
+        GameMode.lastDeath = { player = plr, time = os.clock() }
+        GameMode.holders[plr] = nil
+        GameMode.tryAlert()
+    end))
+end
+
+function GameMode.tryAlert()
+    if not Cfg.mm2GunRadar then return end
+    local drop = GameMode.gunDrop
+    if not (drop and drop.Parent) then return end
+    if drop == GameMode.alertDrop then return end
+    -- the marked part can be swapped for the real GunDrop (or get destroyed) a moment
+    -- after the death, so keep following whatever the current drop is for a few seconds
+    if GameMode.alertDrop and os.clock() - GameMode.alertTime < 10 then
+        GameMode.alertDrop = drop
+        return
+    end
+
+    local d = GameMode.lastDeath
+    if not d then
+        -- fallback: a holder that left or whose character vanished without a Died event
+        for plr in pairs(GameMode.holders) do
+            local char = plr.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if plr.Parent == nil or not char or not char.Parent or (hum and hum.Health <= 0) then
+                d = { player = plr, time = os.clock() }
+                break
+            end
+        end
+    end
+    if not d or math.abs(d.time - GameMode.dropTime) > 5 then return end
+
+    GameMode.lastDeath = nil
+    GameMode.alertDrop = drop
+    GameMode.alertTime = os.clock()
+    local isSheriff = (d.player == GameMode.realSheriff) and not GameMode.gunAlerted
+    GameMode.gunAlerted = true
+    local who = d.player.DisplayName or d.player.Name
+    local _, _, hrp = getCharacterParts()
+    local p = drop.Position
+    local dist = hrp and math.floor((p - hrp.Position).Magnitude) or 0
+    Toast.show(string.format("%s %s DIED  •  GUN DROPPED  •  %d studs  •  X %d  Y %d  Z %d",
+        isSheriff and "SHERIFF" or "HERO", string.upper(who), dist,
+        math.floor(p.X), math.floor(p.Y), math.floor(p.Z)), GameMode.GUN_COLOR, 6)
+end
 
 function GameMode.gunNamed(name)
     if type(name) ~= "string" then return false end
@@ -2414,11 +2560,8 @@ function GameMode.gunIndicator()
 end
 
 function GameMode.gotoGun()
-    local drop = GameMode.gunDrop
-    if not (drop and drop.Parent) then
-        drop = GameMode.findGunDrop()
-        if not drop and GameMode.armed then drop = GameMode.findFallbackGun() end
-    end
+    local drop = GameMode.alertDrop
+    if not (drop and drop.Parent) then drop = nil end
     if not drop then
         Toast.show("No dropped gun on the ground right now", Theme.Red, 2.2)
         return
@@ -2432,6 +2575,7 @@ function GameMode.gotoGun()
 end
 
 function GameMode.gunClear()
+    GameMode.resetSheriff()
     GameMode.gunDropMark()
     GameMode.gunDrop = nil
     GameMode.gunIdle = 0
@@ -2459,25 +2603,32 @@ function GameMode.gunStep(dt)
         GameMode.gunRoundClosed = false
     else
         GameMode.gunIdle += dt
-        if GameMode.gunIdle > 5 then GameMode.gunRoundClosed = true end
+        if GameMode.gunIdle > 5 then
+            GameMode.gunRoundClosed = true
+            GameMode.resetSheriff()
+        end
     end
 
     -- notify exactly once per drop: only when the tracked instance really changes
     if found ~= GameMode.gunDrop then
         GameMode.gunDrop = found
+        GameMode.dropTime = os.clock()
         GameMode.gunDropMark()
-        if found then
-            local _, _, hrp = getCharacterParts()
-            local p = found.Position
-            local dist = hrp and math.floor((p - hrp.Position).Magnitude) or 0
-            Toast.show(string.format("SHERIFF GUN DROPPED  •  %d studs  •  X %d  Y %d  Z %d",
-                dist, math.floor(p.X), math.floor(p.Y), math.floor(p.Z)), GameMode.GUN_COLOR, 5)
-        end
+        if found then GameMode.tryAlert() end
     end
+    -- the drop can appear a moment before the death registers, so keep checking
+    if found then GameMode.tryAlert() end
 
     local drop = GameMode.gunDrop
     if not (drop and drop.Parent) then
         GameMode.gunDrop = nil
+        GameMode.gunDropMark()
+        if GameMode.gunPin then GameMode.gunPin.Visible = false end
+        return
+    end
+    -- only the gun that fell when the REAL sheriff died is ever shown
+    if drop ~= GameMode.alertDrop then
+        GameMode.gunDropMark()
         if GameMode.gunPin then GameMode.gunPin.Visible = false end
         return
     end
@@ -2607,30 +2758,43 @@ function AntiAFK.stop()
     if AntiAFK.handle then Loop.remove(AntiAFK.handle); AntiAFK.handle = nil end
 end
 
--- ---------- 6g4. Aim Lock ----------
+-- ---------- 6g4. Aim Lock  (hardened) ----------
 local Aim = { bound = false, target = nil, pinned = nil, pinnedPlayer = nil,
-    highlight = nil, lastFire = 0, lastPin = 0 }
+    highlight = nil, lastFire = 0, lastPin = 0, firedFor = nil }
 
 local function aimRange()
-    return Cfg.aimRange or 150
+    return Cfg.aimRange or 200
 end
 
+local AIM_BODY_PARTS = { "UpperTorso", "Torso", "HumanoidRootPart" }
+
+-- Always aim at a REAL damage part. Head first, then the fattest torso piece so a
+-- late frame / tiny aim error still lands inside the hitbox.
 local function aimPart(char)
     if not char then return nil end
-    local part = Cfg.aimHead and char:FindFirstChild("Head") or nil
-    return part or char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+    if Cfg.aimHead then
+        local head = char:FindFirstChild("Head")
+        if head then return head end
+    end
+    for _, n in ipairs(AIM_BODY_PARTS) do
+        local p = char:FindFirstChild(n)
+        if p then return p end
+    end
+    return char.PrimaryPart
 end
 
+-- lead the target by ping + a fixed reaction constant, clamped so a flinging
+-- player can never push the aim point into orbit
 local function aimPos(part)
-    if Cfg.aimPredict then
-        local v = part.AssemblyLinearVelocity
-        if v.Magnitude > 1 then
-            local ping = 0
-            pcall(function() ping = LocalPlayer:GetNetworkPing() end)
-            return part.Position + v * (ping + 0.05)
-        end
-    end
-    return part.Position
+    if not Cfg.aimPredict then return part.Position end
+    local v = part.AssemblyLinearVelocity
+    if v.Magnitude < 0.5 then return part.Position end
+    local ping = 0
+    pcall(function() ping = LocalPlayer:GetNetworkPing() end)
+    local lead = math.clamp(ping + 0.045, 0.045, 0.35)
+    local offset = v * lead
+    if offset.Magnitude > 24 then offset = offset.Unit * 24 end
+    return part.Position + offset
 end
 
 local function aimAngle(cam, char)
@@ -2639,6 +2803,18 @@ local function aimAngle(cam, char)
     local dir = aimPos(part) - cam.CFrame.Position
     if dir.Magnitude < 0.1 then return nil end
     return math.deg(math.acos(math.clamp(dir.Unit:Dot(cam.CFrame.LookVector), -1, 1))), part
+end
+
+local aimSweep = RaycastParams.new()
+aimSweep.FilterType = Enum.RaycastFilterType.Exclude
+aimSweep.IgnoreWater = true
+
+local function aimVisible(origin, char, part)
+    if not Cfg.aimWallCheck then return true end
+    aimSweep.FilterDescendantsInstances = { LocalPlayer.Character }
+    local hit = workspace:Raycast(origin, part.Position - origin, aimSweep)
+    if not hit then return true end
+    return hit.Instance:IsDescendantOf(char)
 end
 
 local function aimValid(char, maxDist)
@@ -2666,6 +2842,7 @@ local function aimCandidates(cam, fov, range)
         if (part.Position - origin).Magnitude > range then return end
         local ang = aimAngle(cam, char)
         if not ang or ang > fov then return end
+        if not aimVisible(origin, char, part) then return end
         if not bestScore or ang < bestScore then bestScore, best = ang, char end
     end
     for _, plr in ipairs(Players:GetPlayers()) do
@@ -2785,10 +2962,24 @@ local function aimHighlight(char, pinned)
     if Aim.highlight.Adornee ~= char then Aim.highlight.Adornee = char end
 end
 
+local function aimFireOnce()
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if tool then pcall(function() tool:Activate() end) end
+end
+
 local function aimStep(dt)
     local cam = workspace.CurrentCamera
     if not cam then return end
-    local fov = Cfg.aimFov or 25
+    if Freecam.active then return end
+    local char, hum = getCharacterParts()
+    if not char or not hum or hum.Health <= 0 then return end
+    -- our CFrame must actually be the one the game reads
+    if cam.CameraType == Enum.CameraType.Scriptable then
+        cam.CameraType = Enum.CameraType.Custom
+    end
+
+    local fov = Cfg.aimFov or 30
     local range = aimRange()
     local target = nil
     local pinned = false
@@ -2801,38 +2992,49 @@ local function aimStep(dt)
     if not target then
         local keep = false
         if Aim.target and Aim.target.Parent then
-            local hum = Aim.target:FindFirstChildOfClass("Humanoid")
-            local part = hum and aimPart(Aim.target)
-            if hum and hum.Health > 0 and part and not isFriendly(Aim.target) then
+            local hum2 = Aim.target:FindFirstChildOfClass("Humanoid")
+            local part = hum2 and aimPart(Aim.target)
+            if hum2 and hum2.Health > 0 and part and not isFriendly(Aim.target) then
                 local dist = (part.Position - cam.CFrame.Position).Magnitude
                 local ang = aimAngle(cam, Aim.target)
-                if dist <= range * 1.15 and ang and ang <= fov * 1.4 then keep = true end
+                if dist <= range * 1.15 and ang and ang <= fov * 1.4
+                    and aimVisible(cam.CFrame.Position, Aim.target, part) then
+                    keep = true
+                end
             end
         end
         if keep then target = Aim.target else target = aimCandidates(cam, fov, range) end
     end
 
+    if target ~= Aim.target then Aim.firedFor = nil end
     Aim.target = target
     if not target then aimHighlight(nil) return end
     local part = aimPart(target)
     if not part then Aim.target = nil; aimHighlight(nil); return end
     aimHighlight(target, pinned)
 
-    local desired = CFrame.lookAt(cam.CFrame.Position, aimPos(part))
+    local lookAt = aimPos(part)
+    local delta = lookAt - cam.CFrame.Position
+    if delta.Magnitude < 0.05 then return end
+    local desired = CFrame.lookAt(cam.CFrame.Position, lookAt)
+
     local smooth = Cfg.aimSmooth or 0
     if smooth <= 0 then
         cam.CFrame = desired
     else
-        cam.CFrame = cam.CFrame:Lerp(desired, 1 - math.exp(-smooth * dt))
+        -- floor the alpha so the crosshair always converges, even at low fps
+        local alpha = math.clamp(1 - math.exp(-smooth * dt * 1.7), 0.28, 1)
+        cam.CFrame = cam.CFrame:Lerp(desired, alpha)
     end
 
+    -- fire AFTER the camera write, otherwise the shot leaves on the old angle
     if Cfg.aimFire then
         local now = os.clock()
-        if now - Aim.lastFire >= 0.08 then
+        local fresh = Aim.firedFor ~= target
+        if fresh or now - Aim.lastFire >= AIM_FIRE_INTERVAL then
             Aim.lastFire = now
-            local char = LocalPlayer.Character
-            local tool = char and char:FindFirstChildOfClass("Tool")
-            if tool then pcall(function() tool:Activate() end) end
+            Aim.firedFor = target
+            aimFireOnce()
         end
     end
 end
@@ -2843,18 +3045,26 @@ function Aim.start()
     if Aim.bound then return end
     Aim.bound = true
     pcall(function() RunService:UnbindFromRenderStep(AIM_BIND) end)
-    RunService:BindToRenderStep(AIM_BIND, Enum.RenderPriority.Camera.Value + 1, function(dt)
-        local ok, err = pcall(aimStep, dt)
-        if not ok then
-            Aim.bound = false
-            pcall(function() RunService:UnbindFromRenderStep(AIM_BIND) end)
-            Errors.report("Aim Lock", err, "aimLock")
-        end
+    -- Last priority = runs after the game camera, so our CFrame is the final word
+    local ok, err = pcall(function()
+        RunService:BindToRenderStep(AIM_BIND, Enum.RenderPriority.Last.Value, function(dt)
+            local ok2, err2 = pcall(aimStep, dt)
+            if not ok2 then
+                Aim.bound = false
+                pcall(function() RunService:UnbindFromRenderStep(AIM_BIND) end)
+                Errors.report("Aim Lock", err2, "aimLock")
+            end
+        end)
     end)
+    if not ok then
+        Errors.report("Aim Lock", err, "aimLock")
+        Aim.bound = false
+    end
 end
 
 function Aim.stop()
     Aim.bound = false
+    Aim.firedFor = nil
     pcall(function() RunService:UnbindFromRenderStep(AIM_BIND) end)
     Aim.target = nil
     Aim.clearPin(true)
@@ -2885,7 +3095,7 @@ function FovCircle.refresh()
     if not cam then return end
     local vp = cam.ViewportSize
     local halfV = math.rad(math.max(cam.FieldOfView, 1) / 2)
-    local r = (vp.Y / 2) * math.tan(math.rad(Cfg.aimFov or 25)) / math.tan(halfV)
+    local r = (vp.Y / 2) * math.tan(math.rad(Cfg.aimFov or 30)) / math.tan(halfV)
     r = math.clamp(r, 10, vp.Y)
     f.Size = UDim2.fromOffset(r * 2, r * 2)
     f.Visible = true
@@ -3383,6 +3593,8 @@ end
 
 function Features.aimPredict(on) Cfg.aimPredict = on end
 
+function Features.aimWallCheck(on) Cfg.aimWallCheck = on end
+
 function Features.teamCheck(on)
     Cfg.teamCheck = on
     for player in pairs(ESP.highlights) do
@@ -3668,6 +3880,16 @@ function Toast.show(text, accent, duration)
                 ZIndex = 92,
             }, frame)
 
+            local tScale = create("UIScale", { Scale = 0.86 }, frame)
+            TweenService:Create(tScale, SPRING_INFO, { Scale = 1 }):Play()
+            local prog = create("Frame", {
+                AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, -4),
+                Size = UDim2.new(1, -20, 0, 2), BackgroundColor3 = accent or Theme.Accent,
+                BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 92,
+            }, frame)
+            addCorner(prog, 1)
+            TweenService:Create(prog, TweenInfo.new(duration, Enum.EasingStyle.Linear),
+                { Size = UDim2.new(0, 0, 0, 2) }):Play()
             local tin = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
             TweenService:Create(frame, tin, { BackgroundTransparency = 0.06 }):Play()
             TweenService:Create(label, tin, { TextTransparency = 0 }):Play()
@@ -3894,7 +4116,7 @@ local function createSlider(page, spec)
         Size = UDim2.new(0, 18, 0, 18), BackgroundColor3 = Theme.White,
         BorderSizePixel = 0, ZIndex = 3,
     }, sliderTrack)
-    addCorner(knob, 9)
+    addCorner(knob, 99)
     addStroke(knob, Theme.Accent2, 2, 0)
 
     local popup = create("TextLabel", {
@@ -3952,6 +4174,8 @@ local function createSlider(page, spec)
     local sliding = false
     local function setPopup(visible)
         popup.Visible = visible
+        TweenService:Create(knob, SPRING_INFO, {
+            Size = visible and UDim2.new(0, 23, 0, 23) or UDim2.new(0, 18, 0, 18) }):Play()
         TweenService:Create(popup, popInfo, { TextTransparency = visible and 0 or 1,
             BackgroundTransparency = visible and 0 or 1 }):Play()
     end
@@ -4024,6 +4248,13 @@ local function createToggle(page, spec)
     addCorner(sKnob, 10)
     local sGrad = create("UIGradient", { Color = ColorSequence.new(Theme.Accent, Theme.Accent2), Rotation = 0 }, sKnob)
     sGrad.Enabled = false
+    local glowBar = create("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
+        Size = UDim2.fromOffset(3, 0), BackgroundColor3 = Theme.Accent,
+        BorderSizePixel = 0, ZIndex = 3,
+    }, card)
+    addCorner(glowBar, 2)
+    addGradient(glowBar, Theme.Accent, Theme.Accent2, 90)
 
     local on = false
     local pulseToken = 0
@@ -4034,6 +4265,7 @@ local function createToggle(page, spec)
             TweenService:Create(switch, SPRING_INFO, { BackgroundColor3 = Theme.OnAccent }):Play()
             TweenService:Create(swStroke, SPRING_INFO, { Color = Theme.Accent, Transparency = 0 }):Play()
             sGrad.Enabled = true
+            TweenService:Create(glowBar, SPRING_INFO, { Size = UDim2.fromOffset(3, 32) }):Play()
             pulseToken += 1
             local tok = pulseToken
             task.spawn(function()
@@ -4047,6 +4279,7 @@ local function createToggle(page, spec)
             end)
         else
             pulseToken += 1
+            TweenService:Create(glowBar, HOVER_INFO, { Size = UDim2.fromOffset(3, 0) }):Play()
             sGrad.Enabled = false
             TweenService:Create(sKnob, SPRING_INFO, { Position = UDim2.new(0, 4, 0.5, 0), BackgroundColor3 = Theme.Off }):Play()
             TweenService:Create(switch, SPRING_INFO, { BackgroundColor3 = Theme.Track }):Play()
@@ -4218,10 +4451,15 @@ local function buildMain()
         TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
     }, logo)
     logoText:SetAttribute("NoBoost", true)
-    create("UIGradient", { Color = ColorSequence.new(Theme.Accent, Theme.Accent2), Rotation = 0 }, logoText)
+    table.insert(animatedGradients, create("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Theme.Accent),
+            ColorSequenceKeypoint.new(0.5, Theme.Accent2),
+            ColorSequenceKeypoint.new(1, Theme.Accent),
+        }), Rotation = 0 }, logoText))
     local verLabel = create("TextLabel", {
         Position = UDim2.fromOffset(16, 36), Size = UDim2.new(1, -32, 0, 14),
-        BackgroundTransparency = 1, Text = "v2.6  •  PRO", TextSize = 10,
+        BackgroundTransparency = 1, Text = "v2.7  •  PRO", TextSize = 10,
         TextColor3 = Theme.TextFaint, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
     }, logo)
     verLabel:SetAttribute("NoBoost", true)
@@ -4309,6 +4547,57 @@ local function buildMain()
         TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
     }, header)
 
+    do
+        addCorner(body, PANEL_RADIUS)
+        local function glowOrb(color, size, px, py)
+            local orb = create("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(px, py),
+                Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, ZIndex = 1,
+            }, body)
+            for _, k in ipairs({ 1, 0.74, 0.5, 0.3 }) do
+                local ring = create("Frame", {
+                    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                    Size = UDim2.fromScale(k, k), BackgroundColor3 = color,
+                    BackgroundTransparency = 0.955, BorderSizePixel = 0, ZIndex = 1,
+                }, orb)
+                addCorner(ring, 999)
+            end
+            return orb
+        end
+        local orbA = glowOrb(Theme.Accent, 320, 0.78, 0.18)
+        local orbB = glowOrb(Theme.Accent2, 280, 0.38, 0.9)
+        local orbC = glowOrb(Theme.Accent, 220, 0.12, 0.5)
+
+        local hLine = create("Frame", {
+            Position = UDim2.new(0, 14, 0, 53), Size = UDim2.new(1, -28, 0, 2),
+            BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 4,
+        }, content)
+        addCorner(hLine, 1)
+        local hGrad = create("UIGradient", {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Theme.Accent),
+                ColorSequenceKeypoint.new(0.5, Theme.Accent2),
+                ColorSequenceKeypoint.new(1, Theme.Accent),
+            }),
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 1),
+                NumberSequenceKeypoint.new(0.5, 0.15),
+                NumberSequenceKeypoint.new(1, 1),
+            }),
+            Offset = Vector2.new(-0.5, 0),
+        }, hLine)
+
+        local ambT = 0
+        Loop.register("Panel Ambient", function(dt)
+            if Cfg.liteUI then return end
+            ambT += dt
+            orbA.Position = UDim2.fromScale(0.78 + 0.10 * math.sin(ambT * 0.33), 0.18 + 0.12 * math.cos(ambT * 0.27))
+            orbB.Position = UDim2.fromScale(0.38 + 0.12 * math.cos(ambT * 0.29), 0.9 + 0.08 * math.sin(ambT * 0.36))
+            orbC.Position = UDim2.fromScale(0.12 + 0.07 * math.sin(ambT * 0.41), 0.5 + 0.2 * math.cos(ambT * 0.23))
+            hGrad.Offset = Vector2.new(math.sin(ambT * 0.9) * 0.5, 0)
+        end, { keep = true })
+    end
+
     local function makeHeaderButton(name, text, xOffset, hoverColor)
         local btn = create("TextButton", {
             Name = name, AnchorPoint = Vector2.new(1, 0.5),
@@ -4375,13 +4664,24 @@ local function buildMain()
         if not tabs[name] then return end
         currentTab = name
         pageTitle.Text = name
+        pageTitle.TextTransparency = 1
+        pageTitle.Position = UDim2.fromOffset(16, 0)
+        TweenService:Create(pageTitle, TweenInfo.new(0.38, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+            { TextTransparency = 0, Position = UDim2.fromOffset(2, 0) }):Play()
         for n, t in pairs(tabs) do
             local active = (n == name)
             t.page.frame.Visible = active
             t.label.TextColor3 = active and Theme.Text or Theme.TextDim
             t.item.BackgroundTransparency = active and 0.15 or 1
+            TweenService:Create(t.label, HOVER_INFO, { Position = UDim2.fromOffset(active and 22 or 17, 0) }):Play()
             t.bar.Visible = active
             t.hl.Visible = active
+            if active then
+                t.bar.Size = UDim2.fromOffset(3, 0)
+                TweenService:Create(t.bar, SPRING_INFO, { Size = UDim2.fromOffset(3, 20) }):Play()
+                t.hl.BackgroundTransparency = 1
+                TweenService:Create(t.hl, POP_INFO, { BackgroundTransparency = 0.88 }):Play()
+            end
         end
         staggerIn(tabs[name].page.frame)
     end
@@ -4442,12 +4742,14 @@ local function buildMain()
             if currentTab ~= name then
                 TweenService:Create(item, HOVER_INFO, { BackgroundTransparency = 0.55 }):Play()
                 label.TextColor3 = Theme.Text
+                TweenService:Create(label, HOVER_INFO, { Position = UDim2.fromOffset(21, 0) }):Play()
             end
         end))
         track(item.MouseLeave:Connect(function()
             if currentTab ~= name then
                 TweenService:Create(item, HOVER_INFO, { BackgroundTransparency = 1 }):Play()
                 label.TextColor3 = Theme.TextDim
+                TweenService:Create(label, HOVER_INFO, { Position = UDim2.fromOffset(17, 0) }):Play()
             end
         end))
         track(item.MouseButton1Click:Connect(function()
@@ -4631,7 +4933,7 @@ local function buildMain()
     createToggle(combatPage, {
         key = "espInfo", name = "ESP Info Tags + Arrows",
         desc = "Name • distance • health bar • edge arrows",
-        tip = "Needs Player ESP on. Shows a tag above each player plus an arrow at the screen edge.",
+        tip = "Needs Player ESP on. Shows a tag above each player plus an arrow at the screen edge. Tap a tag to teleport to that player.",
         accent = Theme.Accent2,
         callback = featureCallback("ESP Info", Features.espInfo),
     })
@@ -4653,7 +4955,7 @@ local function buildMain()
     createToggle(combatPage, {
         key = "aimLock", name = "Aim Lock (Auto-Aim)",
         desc = "Hotkey: " .. (Cfg.keys.aimLock or "LeftAlt") .. " • camera locks onto the crosshair target",
-        tip = "Picks the player closest to the centre of your screen inside the FOV cone AND Aim Range. Middle click pins a target.",
+        tip = "Picks the player closest to the centre of your screen inside the FOV cone AND Aim Range. Middle click pins a target. Fire is applied AFTER the camera write, so every shot leaves on the correct angle.",
         accent = Theme.Accent2, rebind = "aimLock",
         callback = featureCallback("Aim Lock", Features.aimLock),
     })
@@ -4678,7 +4980,7 @@ local function buildMain()
     })
     createSlider(combatPage, {
         key = "aimSmooth", name = "Aim Smoothness", desc = "0 = instant snap • higher = smoother",
-        tip = "0 snaps the camera straight onto the target. Higher values glide the camera over.",
+        tip = "0 snaps the camera straight onto the target. Higher values glide the camera over. The glide has a minimum speed so it always converges.",
         min = 0, max = 30, value = Cfg.aimSmooth, accent = Theme.Accent,
         onChange = function(v) Cfg.aimSmooth = v; scheduleSave() end,
     })
@@ -4691,9 +4993,16 @@ local function buildMain()
     createToggle(combatPage, {
         key = "aimPredict", name = "Aim Prediction (Lead)",
         desc = "Leads moving targets using their velocity",
-        tip = "Aims at where the target will be, compensating for ping and their movement.",
+        tip = "Aims at where the target will be, compensating for ping and their movement. The lead is clamped so flinging targets don't break the aim.",
         accent = Theme.Accent,
         callback = featureCallback("Aim Prediction", Features.aimPredict),
+    })
+    createToggle(combatPage, {
+        key = "aimWallCheck", name = "Aim Wall Check",
+        desc = "Only lock targets you can actually see",
+        tip = "Raycasts to the target's part first, so the aim never wastes a shot on somebody behind a wall.",
+        accent = Theme.Accent2,
+        callback = featureCallback("Aim Wall Check", Features.aimWallCheck),
     })
     createToggle(combatPage, {
         key = "aimNpc", name = "Aim at NPCs too", desc = "Include non-player humanoids",
@@ -4703,7 +5012,7 @@ local function buildMain()
     })
     createToggle(combatPage, {
         key = "aimFire", name = "Auto Fire (Trigger)", desc = "Activates your tool while locked",
-        tip = "While a target is locked, your equipped tool is activated about 12 times a second.",
+        tip = "Fires the instant a target is acquired and then keeps firing about 18 times a second while the lock holds.",
         accent = Theme.Accent2,
         callback = function(on) Cfg.aimFire = on and true or false; scheduleSave() end,
     })
@@ -4715,7 +5024,7 @@ local function buildMain()
     createToggle(combatPage, {
         key = "hitbox", name = "Hitbox Expander",
         desc = "Enlarges other players' hit parts",
-        tip = "Scales HumanoidRootPart / Head / torso of every other player so your weapon hits from farther.",
+        tip = "Scales HumanoidRootPart / Head / torso of every other player so your weapon hits from farther. Pairs well with aim.",
         accent = Theme.Accent2,
         callback = featureCallback("Hitbox Expander", Features.hitbox),
     })
@@ -5181,7 +5490,7 @@ local function buildMain()
         teamCheck = "Team", fovCircle = "FOV", hitbox = "Hitbox", autoClick = "Click",
         aimPredict = "Lead", freecam = "Cam", autoJump = "Jump", antiFling = "Fling",
         espBox = "Box", mm2Roles = "Roles", mm2Notify = "Alerts", mm2Coins = "Coins",
-        mm2GunRadar = "Gun" }
+        mm2GunRadar = "Gun", aimWallCheck = "Wall" }
 
     local function getPing()
         local ok, v = pcall(function()
@@ -5374,7 +5683,7 @@ local function buildMain()
         local char = plr.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not (myHrp and hrp) then Toast.show("Can't teleport right now", Theme.Red, 1.8) return end
-        myHrp.CFrame = CFrame.new(hrp.Position + Vector3.new(0, 3, 0))
+        myHrp.CFrame = hrp.CFrame * CFrame.new(0, 2.4, 3.6)
         myHrp.AssemblyLinearVelocity = Vector3.zero
         Speed.lastSafe = myHrp.Position
     end
@@ -6444,6 +6753,7 @@ local function buildMain()
         { id = "freecam", name = "Toggle Freecam", desc = "Quick on / off for the free camera" },
         { id = "aimLock", name = "Toggle Aim Lock", desc = "Quick on / off for the auto-aim" },
         { id = "search", name = "Focus Command Bar", desc = "Jumps to the search / command box" },
+        { id = "espTp", name = "Toggle ESP Teleport", desc = "On/off the tap-to-teleport on ESP tags" },
     }) do
         createKeybindRow(settingsPage, spec)
     end
@@ -6499,7 +6809,8 @@ local function buildMain()
         pcall(function() UI.toggles.antiFling.Set(true, true) end)
         pcall(function() UI.toggles.fovCircle.Set(true, true) end)
         pcall(function() UI.toggles.teamCheck.Set(false, true) end)
-        pcall(function() UI.toggles.aimPredict.Set(false, true) end)
+        pcall(function() UI.toggles.aimPredict.Set(true, true) end)
+        pcall(function() UI.toggles.aimWallCheck.Set(false, true) end)
         pcall(function() UI.toggles.hitbox.Set(false, true) end)
         pcall(function() UI.toggles.autoClick.Set(false, true) end)
         pcall(function() UI.toggles.freecam.Set(false, true) end)
@@ -6509,9 +6820,9 @@ local function buildMain()
         pcall(function() UI.toggles.mm2Notify.Set(false, true) end)
         pcall(function() UI.toggles.mm2Coins.Set(false, true) end)
         pcall(function() UI.toggles.mm2GunRadar.Set(false, true) end)
-        pcall(function() UI.sliders.aimFov.Set(25) end)
-        pcall(function() UI.sliders.aimRange.Set(150) end)
-        pcall(function() UI.sliders.aimSmooth.Set(8) end)
+        pcall(function() UI.sliders.aimFov.Set(30) end)
+        pcall(function() UI.sliders.aimRange.Set(200) end)
+        pcall(function() UI.sliders.aimSmooth.Set(4) end)
         pcall(function() UI.sliders.microStep.Set(20) end)
         pcall(function() UI.sliders.flySpoof.Set(100) end)
         pcall(function() UI.sliders.speedBrake.Set(SPEED_BRAKE_DEFAULT) end)
@@ -6616,7 +6927,7 @@ local function buildMain()
     addHoverFX(importCard, importStroke)
 
     createInfo(settingsPage,
-        "Tips: drag the header or the logo to move the panel, drag the bottom-right corner to resize it, and use the search box at the top to filter features across every page.",
+        "Tips: drag the header or the logo to move the panel, drag the bottom-right corner to resize it, and use the search box at the top to filter features across every page. Tap any ESP tag above a player to teleport to them.",
         Theme.Off)
 
     -- ======================= SEARCH =======================
@@ -6692,6 +7003,7 @@ local function buildMain()
                 rPos.Y.Scale, rPos.Y.Offset + (h - rSize.Y) * s / 2)
             PanelSize = Main.Size
             Cfg.panelW, Cfg.panelH = math.floor(w), math.floor(h)
+            clampOnScreen(Main)
         end))
         track(UserInputService.InputEnded:Connect(function(input)
             if resizing and (input.UserInputType == Enum.UserInputType.MouseButton1
@@ -6788,6 +7100,7 @@ local function buildMain()
         MiniState.frame = m
         MiniState.bag = {}
         makeDraggable(m, m, function() setMinimized(false) end, MiniState.bag, true)
+        clampOnScreen(m, 60)
         fadeMini(m, true, 0.2)
         return m
     end
@@ -6855,6 +7168,9 @@ local function buildMain()
             fadeBody(0, 0.3)
             fadeShadow(0, 0.34)
             TweenService:Create(Main, MINI_TWEEN, { Size = PanelSize, Position = pos - miniDelta() }):Play()
+            task.delay(MINI_TWEEN.Time, function()
+                if Main then clampOnScreen(Main) end
+            end)
         end
     end
     track(minBtn.MouseButton1Click:Connect(function() pcall(setMinimized, true) end))
@@ -6887,6 +7203,14 @@ local function buildMain()
         end
     end
 
+    local function toggleEspTp()
+        Cfg.espTp = not Cfg.espTp
+        ESP.refreshTpButtons()
+        scheduleSave()
+        Toast.show("ESP Teleport " .. (Cfg.espTp and "enabled" or "disabled"),
+            Cfg.espTp and Theme.Accent2 or Theme.Off, 1.6)
+    end
+
     track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
         if input.UserInputType == Enum.UserInputType.MouseButton3 then
             if Cfg.aimLock and not UserInputService:GetFocusedTextBox() then
@@ -6917,6 +7241,8 @@ local function buildMain()
             pcall(function() UI.toggles.noclip.Toggle() end)
         elseif code == Rebind.codeOf("freecam") then
             pcall(function() UI.toggles.freecam.Toggle() end)
+        elseif code == Rebind.codeOf("espTp") then
+            toggleEspTp()
         elseif code == Rebind.codeOf("aimLock") then
             pcall(function() UI.toggles.aimLock.Toggle() end)
         elseif code == Rebind.codeOf("search") then
@@ -6941,6 +7267,7 @@ local function buildMain()
         auraplayers = "auraPlayers", rescue = "fallRescue", team = "teamCheck", fov = "fovCircle",
         hitbox = "hitbox", click = "autoClick", autoclick = "autoClick", cam = "freecam",
         freecam = "freecam", jump = "autoJump", fling = "antiFling", box = "espBox", lead = "aimPredict",
+        wall = "aimWallCheck", wallcheck = "aimWallCheck",
         roles = "mm2Roles", mm2 = "mm2Roles", alerts = "mm2Notify", coins = "mm2Coins",
         coin = "mm2Coins", coinfarm = "mm2Coins",
         gun = "mm2GunRadar", gunradar = "mm2GunRadar", gundrop = "mm2GunRadar", sheriff = "mm2GunRadar",
@@ -7016,13 +7343,15 @@ local function buildMain()
             return function() Waypoints.set(math.floor(tonumber(a1))) end
         elseif cmd == "profile" and tonumber(a1) then
             return function() ProfileApi.load(math.floor(tonumber(a1))) end
+        elseif cmd == "etp" then
+            return toggleEspTp
         elseif cmd == "min" or cmd == "minimize" then
             return function() setMinimized(true) end
         elseif cmd == "hide" then
             return function() setWindowVisible(false) end
         elseif cmd == "help" then
             return function()
-                Toast.show("Commands: fly god invis esp aura noclip afk fog bright fps hud aim team fov hitbox click cam jump fling box lead uname sleep smart legacy rescue roles alerts coins gun • noob • theme <name> • hop [random] • rejoin • jobid • servers • games • pin • unpin • gotogun • gotocam • speed N • brake N • aura N • coinrange N • noobage N • aimfov N • aimrange N • micro N • tp N • setwp N • profile N", Theme.Accent, 6)
+                Toast.show("Commands: fly god invis esp aura noclip afk fog bright fps hud aim team fov hitbox click cam jump fling box lead wall uname sleep smart legacy rescue roles alerts coins gun • noob • theme <name> • hop [random] • rejoin • jobid • servers • games • pin • unpin • gotogun • gotocam • speed N • brake N • aura N • coinrange N • noobage N • aimfov N • aimrange N • micro N • tp N • setwp N • profile N", Theme.Accent, 6)
             end
         end
         return nil
@@ -7117,9 +7446,9 @@ local function buildMain()
 
     Env.startLoop()
     staggerIn(tabs.Movement.page.frame)
-    Toast.show("EKANTO v2.6 loaded. " .. Cfg.keys.toggleUI .. " hides, " .. Cfg.keys.minimize
+    Toast.show("EKANTO v2.7 loaded. " .. Cfg.keys.toggleUI .. " hides, " .. Cfg.keys.minimize
         .. " minimizes, " .. Cfg.keys.fly .. " flies, " .. Cfg.keys.freecam .. " freecam, "
-        .. (Cfg.keys.aimLock or "LeftAlt") .. " aims.",
+        .. (Cfg.keys.aimLock or "LeftAlt") .. " aims. Tap an ESP tag to teleport.",
         Theme.Accent2, 4.5)
 
     -- if we just arrived from a hop, verify this lobby
@@ -7262,13 +7591,42 @@ local function buildGate()
 
     buildGateBackdrop(KeyFrame)
 
-    create("TextLabel", {
+    local gateTitle = create("TextLabel", {
         Position = UDim2.new(0, 0, 0, 14), Size = UDim2.new(1, 0, 0, 24),
         BackgroundTransparency = 1, Text = "EKANTO // SECURE SHELL", TextSize = 16, ZIndex = 2,
     }, KeyFrame)
+    local titleGrad = create("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Theme.Accent),
+            ColorSequenceKeypoint.new(0.5, Theme.Accent2),
+            ColorSequenceKeypoint.new(1, Theme.Accent),
+        }),
+    }, gateTitle)
+    for _, c in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
+        local ax, ay = c[1], c[2]
+        local ox = ax == 0 and 10 or -10
+        local oy = ay == 0 and 10 or -10
+        local bk = create("Frame", {
+            AnchorPoint = Vector2.new(ax, ay), Position = UDim2.new(ax, ox, ay, oy),
+            Size = UDim2.fromOffset(16, 2), BackgroundColor3 = Theme.Accent,
+            BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2,
+        }, KeyFrame)
+        local bv = create("Frame", {
+            AnchorPoint = Vector2.new(ax, ay), Position = UDim2.new(ax, ox, ay, oy),
+            Size = UDim2.fromOffset(2, 16), BackgroundColor3 = Theme.Accent,
+            BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2,
+        }, KeyFrame)
+        local fi = TweenInfo.new(0.8, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        task.delay(0.35 + (ax + ay * 2) * 0.1, function()
+            pcall(function()
+                TweenService:Create(bk, fi, { BackgroundTransparency = 0.35 }):Play()
+                TweenService:Create(bv, fi, { BackgroundTransparency = 0.35 }):Play()
+            end)
+        end)
+    end
     local shellSub = create("TextLabel", {
         Position = UDim2.new(0, 0, 0, 38), Size = UDim2.new(1, 0, 0, 14),
-        BackgroundTransparency = 1, Text = "v2.6  •  PREMIUM ACCESS", TextSize = 10,
+        BackgroundTransparency = 1, Text = "v2.9  •  PREMIUM ACCESS", TextSize = 10,
         TextColor3 = Theme.TextFaint, ZIndex = 2,
     }, KeyFrame)
     shellSub:SetAttribute("NoBoost", true)
@@ -7287,8 +7645,8 @@ local function buildGate()
         BackgroundTransparency = 1, ZIndex = 2,
     }, KeyFrame)
     local bootLines = {
-        "> EKANTO SECURE SHELL V2.6",
-        "> SWEPT COLLISION MODULE ... OK",
+        "> EKANTO SECURE SHELL V2.7",
+        "> AIM CORE / LAST PRIORITY ... OK",
         "> AUTH REQUIRED // AWAITING KEY",
     }
 
@@ -7366,6 +7724,45 @@ local function buildGate()
         TweenService:Create(vStroke, HOVER_INFO, { Color = Theme.Accent }):Play()
     end))
 
+    verifyBtn.ClipsDescendants = true
+    local vScale = create("UIScale", { Scale = 1 }, verifyBtn)
+    local vShine = create("Frame", {
+        Size = UDim2.new(0.3, 0, 1, 0), Position = UDim2.fromScale(-0.4, 0),
+        BackgroundColor3 = Theme.White, BackgroundTransparency = 0.82,
+        BorderSizePixel = 0, ZIndex = 3,
+    }, verifyBtn)
+    vShine:SetAttribute("NoTheme", true)
+    create("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(0.5, 0),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+    }, vShine)
+    track(verifyBtn.MouseButton1Down:Connect(function()
+        TweenService:Create(vScale, HOVER_INFO, { Scale = 0.96 }):Play()
+    end))
+    track(verifyBtn.MouseButton1Up:Connect(function()
+        TweenService:Create(vScale, SPRING_INFO, { Scale = 1 }):Play()
+    end))
+    track(verifyBtn.MouseLeave:Connect(function()
+        TweenService:Create(vScale, SPRING_INFO, { Scale = 1 }):Play()
+    end))
+    task.spawn(function()
+        local tok = gateToken
+        while KeyFrame and KeyFrame.Parent and gateToken == tok and Runtime.alive do
+            task.wait(2.4)
+            if not (vShine and vShine.Parent) then break end
+            vShine.Position = UDim2.fromScale(-0.4, 0)
+            local tw = TweenService:Create(vShine,
+                TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+                { Position = UDim2.fromScale(1.1, 0) })
+            tw:Play()
+            tw.Completed:Wait()
+        end
+    end)
+
+    local padButtons = {}
     local padKeys = { "1","2","3","4","5","6","7","8","9","CLR","0","DEL" }
     -- Declare handlers before connecting callbacks so buttons never resolve
     -- to accidental globals. The same path handles mouse and touch input.
@@ -7379,6 +7776,8 @@ local function buildGate()
         }, keypad)
         addCorner(b, 9)
         addStroke(b, Theme.Hairline, 1, 0.6)
+        local bScale = create("UIScale", { Scale = 1 }, b)
+        padButtons[i] = { b = b, scale = bScale }
         track(b.MouseEnter:Connect(function()
             TweenService:Create(b, HOVER_INFO, { BackgroundColor3 = Theme.Surface2 }):Play()
         end))
@@ -7388,6 +7787,11 @@ local function buildGate()
         track(b.InputBegan:Connect(function(input)
             if input.UserInputType ~= Enum.UserInputType.MouseButton1
                 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            bScale.Scale = 0.88
+            TweenService:Create(bScale, SPRING_INFO, { Scale = 1 }):Play()
+            b.BackgroundColor3 = Theme.Accent
+            TweenService:Create(b, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                { BackgroundColor3 = Theme.Surface }):Play()
             if label == "CLR" then clearAll()
             elseif label == "DEL" then backspace()
             else pushChar(label) end
@@ -7405,11 +7809,23 @@ local function buildGate()
     end
     renderInput(true)
 
+    local inputScale = create("UIScale", { Scale = 1 }, inputBox)
+    local function pulseInput()
+        inputScale.Scale = 1.03
+        TweenService:Create(inputScale, SPRING_INFO, { Scale = 1 }):Play()
+        if not busy then
+            inputStroke.Color = Theme.Accent2
+            TweenService:Create(inputStroke, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                { Color = Theme.Hairline }):Play()
+        end
+    end
+
     pushChar = function(c)
         if not inputReady or busy then return end
         if #buffer < MAX_LEN then
             buffer = buffer .. c
             renderInput(true)
+            pulseInput()
         end
     end
     backspace = function()
@@ -7422,6 +7838,16 @@ local function buildGate()
         buffer = ""
         renderInput(true)
     end
+
+    task.spawn(function()
+        local tok = gateToken
+        local t = 0
+        while KeyFrame and KeyFrame.Parent and gateToken == tok and Runtime.alive do
+            t += 0.03
+            pcall(function() titleGrad.Offset = Vector2.new(math.sin(t * 1.2) * 0.5, 0) end)
+            task.wait(0.03)
+        end
+    end)
 
     -- animated glow border pulse
     task.spawn(function()
@@ -7494,6 +7920,23 @@ local function buildGate()
             verifyBtn.Visible = true
             keypad.Visible = true
             statusLabel.Text = "AWAITING KEY..."
+            pcall(function()
+                local rise = TweenInfo.new(0.55, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                inputBox.Position = UDim2.new(0.5, 0, 0, 144)
+                TweenService:Create(inputBox, rise, { Position = UDim2.new(0.5, 0, 0, 130) }):Play()
+                verifyBtn.Position = UDim2.new(0.5, 0, 0, 400)
+                TweenService:Create(verifyBtn, rise, { Position = UDim2.new(0.5, 0, 0, 386) }):Play()
+                for i, pb in ipairs(padButtons) do
+                    pb.scale.Scale = 0.5
+                    pb.b.BackgroundTransparency = 1
+                    task.delay(0.05 + i * 0.035, function()
+                        pcall(function()
+                            TweenService:Create(pb.scale, SPRING_INFO, { Scale = 1 }):Play()
+                            TweenService:Create(pb.b, rise, { BackgroundTransparency = 0 }):Play()
+                        end)
+                    end)
+                end
+            end)
         end
     end)
 
@@ -7545,7 +7988,25 @@ local function buildGate()
                 TweenService:Create(inputStroke, TweenInfo.new(0.3), { Color = Theme.Accent2, Transparency = 0 }):Play()
                 Cfg.verifiedAt = os.time()
                 pcall(saveConfig)
-                task.wait(1.0)
+                task.wait(0.7)
+                pcall(function()
+                    local ring = create("Frame", {
+                        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                        Size = UDim2.fromOffset(40, 40), BackgroundTransparency = 1,
+                        BorderSizePixel = 0, ZIndex = 6,
+                    }, KeyFrame)
+                    addCorner(ring, 999)
+                    local rs = addStroke(ring, Theme.Accent2, 2, 0)
+                    local ri = TweenInfo.new(0.9, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                    TweenService:Create(ring, ri, { Size = UDim2.fromOffset(560, 560) }):Play()
+                    TweenService:Create(rs, ri, { Transparency = 1 }):Play()
+                    local ks = KeyFrame:FindFirstChildOfClass("UIScale")
+                    if ks then
+                        TweenService:Create(ks, TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+                            { Scale = ks.Scale * 1.07 }):Play()
+                    end
+                end)
+                task.wait(0.3)
                 pcall(function() fadeOutAndDestroy(KeyFrame, 0.5) end)
                 pcall(buildMain)
             end)
