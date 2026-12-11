@@ -45,7 +45,158 @@ local GUI_NAME = "EkantoCyberPanel"
 local CONFIG_FILE = "EkantoConfig.json"
 local GAME_CONFIG_FILE = "EkantoConfig_" .. tostring(game.PlaceId) .. ".json"
 local CONFIG_VERSION = 11
-local INSTAGRAM_URL = "https://instagram.com"
+local INSTAGRAM_URL = "https://www.instagram.com/ekanto.me/"
+local INSTAGRAM_HANDLE = "@ekanto.me"
+
+-- ---------- embedded logo (used for the minimized button) ----------
+local EkantoAssets = { logoCache = nil, logoTried = false }
+local LOGO_B64 = table.concat({
+    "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"
+})
+
+local function b64decode(data)
+    local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local map = {}
+    for i = 1, #chars do map[chars:sub(i, i)] = i - 1 end
+    local out, buf, bits = {}, 0, 0
+    for i = 1, #data do
+        local v = map[data:sub(i, i)]
+        if v then
+            buf = buf * 64 + v
+            bits = bits + 6
+            if bits >= 8 then
+                bits = bits - 8
+                local byte = math.floor(buf / 2 ^ bits)
+                buf = buf - byte * 2 ^ bits
+                out[#out + 1] = string.char(byte)
+            end
+        end
+    end
+    return table.concat(out)
+end
+
+-- returns an rbxasset:// style id, or nil if the executor can't load custom files
+function EkantoAssets.getLogo()
+    if EkantoAssets.logoTried then return EkantoAssets.logoCache end
+    EkantoAssets.logoTried = true
+    pcall(function()
+        local name = "EkantoLogo_v1.jpg"
+        local exists = false
+        if isfile then exists = isfile(name) end
+        if not exists then writefile(name, b64decode(LOGO_B64)) end
+        local getAsset = getcustomasset or getsynasset
+        if getAsset then EkantoAssets.logoCache = getAsset(name) end
+    end)
+    return EkantoAssets.logoCache
+end
+
+-- ---------- instagram credit ----------
+function EkantoAssets.openInstagram(toast)
+    local opened = false
+    pcall(function()
+        game:GetService("GuiService"):OpenBrowserWindow(INSTAGRAM_URL)
+        opened = true
+    end)
+    local copied = pcall(function() setclipboard(INSTAGRAM_URL) end)
+    if toast then
+        if copied then
+            toast("Instagram link copied! Paste it in your browser: " .. INSTAGRAM_HANDLE)
+        elseif opened then
+            toast("Opening " .. INSTAGRAM_HANDLE)
+        else
+            toast(INSTAGRAM_URL)
+        end
+    end
+end
 
 local Theme = {
     Bg        = Color3.fromRGB(15, 16, 22),
@@ -123,11 +274,11 @@ local function setThemeColors(name)
 end
 
 local HOVER_SCALE = 1
-local HOVER_INFO = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local SPRING_INFO = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-local POP_INFO = TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local HOVER_INFO = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local SPRING_INFO = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local POP_INFO = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local ENTRY_START_SCALE = 0.97
-local ENTRY_INFO = TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local ENTRY_INFO = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
 local PANEL_SIZE = UDim2.fromOffset(760, 470)
 local MINI_SIZE = UDim2.fromOffset(54, 54)
@@ -174,14 +325,15 @@ local TOGGLE_KEYS = { "fly", "godMode", "invisible", "esp", "aura", "optimizer",
     "noclip", "antiAfk", "espInfo", "espUsername", "espBox", "aimLock", "aimHead", "aimNpc", "aimFire",
     "aimPredict", "aimWallCheck", "netSleep", "speedLegacy", "smartHop", "auraPlayers", "fallRescue",
     "teamCheck", "fovCircle", "hitbox", "autoClick", "freecam", "autoJump", "antiFling",
-    "mm2Roles", "mm2Notify", "mm2Coins", "mm2GunRadar", "espTp" }
+    "mm2Roles", "mm2Notify", "mm2Coins", "mm2GunRadar", "espTp", "espTracers", "infJump" }
 local PASSIVE_RESTORE = { godMode = true, invisible = true, esp = true,
     optimizer = true, noFog = true, fullBright = true, antiAfk = true, espInfo = true,
     espUsername = true, espBox = true, aimLock = true, aimHead = true, aimNpc = true, aimFire = true,
     aimWallCheck = true,
     netSleep = true, smartHop = true, auraPlayers = true, fallRescue = true,
     teamCheck = true, fovCircle = true, antiFling = true,
-    mm2Roles = true, mm2Notify = true, mm2Coins = true, mm2GunRadar = true }
+    mm2Roles = true, mm2Notify = true, mm2Coins = true, mm2GunRadar = true,
+    espTp = true, espTracers = true, infJump = true }
 
 local DEFAULT_CONFIG = {
     speed = SPEED_MIN, flySpeed = 50,
@@ -198,9 +350,10 @@ local DEFAULT_CONFIG = {
     autoJump = false, jumpPower = 0,
     antiFling = true,
     mm2Roles = false, mm2Notify = false, mm2Coins = false,
-    mm2CoinRange = 700, mm2CoinSpeed = 400,
+    mm2CoinRange = 2000, mm2CoinSpeed = 500,
     mm2GunRadar = false,
     espTp = true,
+    espTracers = false, infJump = false, aimPriority = "Crosshair",
     timeOfDay = 0, camFov = 0, gravity = 0,
     auraRadius = AURA_RADIUS_DEFAULT,
     microStep = 20, netSleep = true, speedLegacy = false, smartHop = true,
@@ -597,12 +750,13 @@ end
 
 local function glide(target, vel)
     task.spawn(function()
+        local step = 1 / 60
         while vel.Magnitude > 0.6 and target.Parent do
             local pos = target.Position
-            target.Position = UDim2.new(pos.X.Scale, pos.X.Offset + vel.X, pos.Y.Scale, pos.Y.Offset + vel.Y)
+            target.Position = UDim2.new(pos.X.Scale, pos.X.Offset + vel.X * step * 60, pos.Y.Scale, pos.Y.Offset + vel.Y * step * 60)
             clampOnScreen(target)
-            vel = vel * 0.86
-            RunService.Heartbeat:Wait()
+            vel = vel * 0.86 ^ (step * 60)
+            step = math.min(RunService.Heartbeat:Wait(), 0.05)
         end
         clampOnScreen(target)
         snapToPixel(target)
@@ -871,8 +1025,6 @@ local function applyConfigData(data)
     if type(data.auraRadius) == "number" then Cfg.auraRadius = math.clamp(math.floor(data.auraRadius + 0.5), 5, 60) end
     if type(data.hitboxScale) == "number" then Cfg.hitboxScale = math.clamp(data.hitboxScale, 1, 6) end
     if type(data.autoClickCps) == "number" then Cfg.autoClickCps = math.clamp(math.floor(data.autoClickCps + 0.5), 1, 60) end
-    if type(data.mm2CoinRange) == "number" then Cfg.mm2CoinRange = math.clamp(math.floor(data.mm2CoinRange + 0.5), 10, 2000) end
-    if type(data.mm2CoinSpeed) == "number" then Cfg.mm2CoinSpeed = math.clamp(math.floor(data.mm2CoinSpeed + 0.5), 20, 500) end
     if type(data.espDistance) == "number" then Cfg.espDistance = math.clamp(math.floor(data.espDistance + 0.5), 0, 2000) end
     if type(data.jumpPower) == "number" then Cfg.jumpPower = math.clamp(math.floor(data.jumpPower + 0.5), 0, 500) end
     if type(data.timeOfDay) == "number" then Cfg.timeOfDay = math.clamp(data.timeOfDay, 0, 24) end
@@ -901,6 +1053,10 @@ local function applyConfigData(data)
     if type(data.liteUI) == "boolean" then Cfg.liteUI = data.liteUI end
     if type(data.perfGuard) == "boolean" then Cfg.perfGuard = data.perfGuard end
     if type(data.guardFps) == "number" then Cfg.guardFps = math.clamp(math.floor(data.guardFps + 0.5), 15, 60) end
+    if type(data.aimPriority) == "string" then
+        local okp = { Crosshair = true, Distance = true, Health = true }
+        if okp[data.aimPriority] then Cfg.aimPriority = data.aimPriority end
+    end
     if type(data.aimFov) == "number" then Cfg.aimFov = math.clamp(math.floor(data.aimFov + 0.5), 5, 90) end
     if type(data.aimSmooth) == "number" then Cfg.aimSmooth = math.clamp(math.floor(data.aimSmooth + 0.5), 0, 30) end
     if type(data.aimRange) == "number" then Cfg.aimRange = math.clamp(math.floor(data.aimRange + 0.5), 10, 500) end
@@ -1936,6 +2092,8 @@ function ESP.removeTag(player)
     if t then
         pcall(function() t.gui:Destroy() end)
         pcall(function() t.arrow:Destroy() end)
+        pcall(function() t.box:Destroy() end)
+        pcall(function() t.tracer:Destroy() end)
         ESP.tags[player] = nil
     end
 end
@@ -1984,6 +2142,12 @@ function ESP.buildTag(player, char)
         BorderSizePixel = 0,
     }, ESP.folder)
     local boxStroke = addStroke(box, ESP.colorFor(player), 1.5, 0.15)
+    local tracer = create("Frame", {
+        Name = "Tracer", AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0,
+        BackgroundColor3 = ESP.colorFor(player), BackgroundTransparency = 0.15,
+        Size = UDim2.fromOffset(0, 1.5), Visible = false, Active = false, ZIndex = 43,
+    }, ESP.folder)
+    tracer:SetAttribute("NoTheme", true)
 
     -- small TP button above the tag: ONLY this teleports (visible only while ESP TP is on)
     local tpBtn = create("TextButton", {
@@ -2005,7 +2169,7 @@ function ESP.buildTag(player, char)
 
     ESP.tags[player] = { gui = gui, distL = distL, fill = fill, arrow = arrow, char = char, box = box,
         hum = char:FindFirstChildOfClass("Humanoid"), nameLbl = nameLbl, player = player, boxStroke = boxStroke,
-        tpBtn = tpBtn }
+        tpBtn = tpBtn, tracer = tracer }
 end
 
 function ESP.update()
@@ -2023,6 +2187,7 @@ function ESP.update()
         if not root then
             t.arrow.Visible = false
             if t.box then t.box.Visible = false end
+            if t.tracer then t.tracer.Visible = false end
         else
             local from = myHrp and myHrp.Position or cam.CFrame.Position
             local dist = (root.Position - from).Magnitude
@@ -2066,6 +2231,20 @@ function ESP.update()
             end
 
             local v, onScreen = cam:WorldToViewportPoint(root.Position)
+            if t.tracer then
+                if Cfg.espTracers and visible and v.Z > 0 then
+                    local origin2 = Vector2.new(vp.X / 2, vp.Y)
+                    local to = Vector2.new(v.X, v.Y)
+                    local d = to - origin2
+                    t.tracer.Size = UDim2.fromOffset(d.Magnitude, 1.5)
+                    t.tracer.Position = UDim2.fromOffset((origin2.X + to.X) / 2, (origin2.Y + to.Y) / 2)
+                    t.tracer.Rotation = math.deg(math.atan2(d.Y, d.X))
+                    t.tracer.BackgroundColor3 = ESP.colorFor(player)
+                    t.tracer.Visible = true
+                else
+                    t.tracer.Visible = false
+                end
+            end
             if not visible or Cfg.espInfo == false or (onScreen and v.Z > 0) then
                 t.arrow.Visible = false
             else
@@ -3017,7 +3196,13 @@ local function aimCandidates(cam, fov, range)
         local ang = aimAngle(cam, char)
         if not ang or ang > fov then return end
         if not aimVisible(origin, char, part) then return end
-        if not bestScore or ang < bestScore then bestScore, best = ang, char end
+        local score = ang
+        if Cfg.aimPriority == "Distance" then
+            score = (part.Position - origin).Magnitude
+        elseif Cfg.aimPriority == "Health" then
+            score = hum.Health
+        end
+        if not bestScore or score < bestScore then bestScore, best = score, char end
     end
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer then consider(plr.Character) end
@@ -3759,6 +3944,30 @@ function Features.espBox(on)
     end
 end
 
+function Features.espTracers(on)
+    Cfg.espTracers = on
+    if not on then
+        for _, t in pairs(ESP.tags) do if t.tracer then t.tracer.Visible = false end end
+    end
+end
+
+function Features.infJump(on)
+    Cfg.infJump = on
+    if on then
+        if Runtime.infJumpConn then return end
+        Runtime.infJumpConn = UserInputService.JumpRequest:Connect(function()
+            if not Cfg.infJump or UserInputService:GetFocusedTextBox() then return end
+            local _, hum = getCharacterParts()
+            if hum and hum.Health > 0 then
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+            end
+        end)
+    elseif Runtime.infJumpConn then
+        pcall(function() Runtime.infJumpConn:Disconnect() end)
+        Runtime.infJumpConn = nil
+    end
+end
+
 function Features.aimLock(on)
     Cfg.aimLock = on
     if on then Aim.start() else Aim.stop() end
@@ -3956,6 +4165,9 @@ local function fullCleanup()
     pcall(Noclip.stop)
     pcall(AntiAFK.stop)
     pcall(Aim.stop)
+    pcall(function()
+        if Runtime.infJumpConn then Runtime.infJumpConn:Disconnect(); Runtime.infJumpConn = nil end
+    end)
     pcall(Freecam.disable)
     pcall(GameMode.stop)
     ThemeFx.items = nil
@@ -3989,7 +4201,7 @@ local function staggerIn(holder)
         local s = card:FindFirstChildOfClass("UIScale")
         if not s then s = create("UIScale", { Scale = 1 }, card) end
         s.Scale = 0.965
-        task.delay((i - 1) * 0.04, function()
+        task.delay((i - 1) * 0.03, function()
             if card.Parent then
                 TweenService:Create(s, SPRING_INFO, { Scale = 1 }):Play()
             end
@@ -4265,13 +4477,17 @@ local function createSlider(page, spec)
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
     }, card)
-    local valueLabel = create("TextLabel", {
-        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 9),
-        Size = UDim2.new(0, 74, 0, 22), BackgroundTransparency = 1,
-        Text = tostring(spec.value), TextSize = 16,
-        TextColor3 = Theme.Accent2,
-        TextXAlignment = Enum.TextXAlignment.Right,
+    local valueLabel = create("TextBox", {
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 8),
+        Size = UDim2.new(0, 62, 0, 24), BackgroundColor3 = Theme.Surface,
+        BackgroundTransparency = 0.2, BorderSizePixel = 0,
+        Text = tostring(spec.value), TextSize = 15,
+        TextColor3 = Theme.Accent2, ClearTextOnFocus = true,
+        PlaceholderText = tostring(spec.value), PlaceholderColor3 = Theme.TextFaint,
+        TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 6,
     }, card)
+    addCorner(valueLabel, 7)
+    local valueStroke = addStroke(valueLabel, Theme.Hairline, 1, 0.5)
 
     local sliderTrack = create("Frame", {
         Name = "Track",
@@ -4344,6 +4560,22 @@ local function createSlider(page, spec)
         render(true)
         pcall(spec.onChange, value)
     end
+
+    -- type an exact number into the value box
+    track(valueLabel.Focused:Connect(function()
+        TweenService:Create(valueStroke, HOVER_INFO, { Color = spec.accent or Theme.Accent, Transparency = 0 }):Play()
+    end))
+    track(valueLabel.FocusLost:Connect(function()
+        TweenService:Create(valueStroke, HOVER_INFO, { Color = Theme.Hairline, Transparency = 0.5 }):Play()
+        local n = tonumber((valueLabel.Text:gsub("[^%d%.%-]", "")))
+        if n then
+            value = math.clamp(math.floor(n + 0.5), spec.min, spec.max)
+            displayValue = value
+            render(true)
+            pcall(spec.onChange, value)
+        end
+        valueLabel.Text = tostring(value)
+    end))
 
     local sliding = false
     local function setPopup(visible)
@@ -4551,8 +4783,6 @@ local function applyConfigToUI()
     slider("hitboxScale", Cfg.hitboxScale)
     slider("autoClickCps", Cfg.autoClickCps)
     slider("espDistance", Cfg.espDistance)
-    slider("mm2CoinRange", Cfg.mm2CoinRange)
-    slider("mm2CoinSpeed", Cfg.mm2CoinSpeed)
     slider("jumpPower", Cfg.jumpPower)
     slider("timeOfDay", Cfg.timeOfDay)
     slider("camFov", Cfg.camFov)
@@ -4794,6 +5024,52 @@ local function buildMain()
     local closeBtn = makeHeaderButton("Close", "×", -2, Theme.Red)
     local minBtn = makeHeaderButton("Minimize", "–", -38, Theme.HoverGrey)
 
+    -- ---------- Instagram credit button (header) ----------
+    local igBtn = create("TextButton", {
+        Name = "Instagram", AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -74, 0.5, 0), Size = UDim2.fromOffset(30, 30),
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255), Text = "",
+        AutoButtonColor = false, ZIndex = 6,
+    }, header)
+    addCorner(igBtn, 9)
+    local igGrad = create("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(254, 218, 117)),
+            ColorSequenceKeypoint.new(0.35, Color3.fromRGB(250, 126, 30)),
+            ColorSequenceKeypoint.new(0.65, Color3.fromRGB(214, 41, 118)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(79, 91, 213)),
+        }), Rotation = 315 }, igBtn)
+    local igLens = create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 7,
+    }, igBtn)
+    addCorner(igLens, 5)
+    addStroke(igLens, Color3.fromRGB(255, 255, 255), 1.8, 0)
+    local igDot = create("Frame", {
+        Position = UDim2.fromOffset(19, 8), Size = UDim2.fromOffset(2, 2),
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255), BorderSizePixel = 0, ZIndex = 7,
+    }, igBtn)
+    addCorner(igDot, 2)
+    local igOuter = create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 7,
+    }, igBtn)
+    addCorner(igOuter, 6)
+    addStroke(igOuter, Color3.fromRGB(255, 255, 255), 1.8, 0)
+    track(igBtn.MouseEnter:Connect(function()
+        TweenService:Create(igBtn, HOVER_INFO, { Size = UDim2.fromOffset(34, 34) }):Play()
+        TweenService:Create(igGrad, TweenInfo.new(0.5), { Rotation = 360 }):Play()
+    end))
+    track(igBtn.MouseLeave:Connect(function()
+        TweenService:Create(igBtn, HOVER_INFO, { Size = UDim2.fromOffset(30, 30) }):Play()
+        TweenService:Create(igGrad, TweenInfo.new(0.5), { Rotation = 315 }):Play()
+    end))
+    track(igBtn.MouseButton1Click:Connect(function()
+        ripple(body, Theme.Accent2)
+        EkantoAssets.openInstagram(function(msg) Toast.show(msg, Theme.Accent2, 4) end)
+    end))
+    Tooltip.attach(igBtn, "Panel by " .. INSTAGRAM_HANDLE .. " - click to get the Instagram link")
+
     track(closeBtn.MouseButton1Click:Connect(function()
         ripple(body, Theme.Red)
         pcall(saveConfig)
@@ -4805,7 +5081,7 @@ local function buildMain()
 
     local searchBox = create("TextBox", {
         Name = "Search", Position = UDim2.new(0, 130, 0.5, 0),
-        Size = UDim2.new(1, -130 - 80, 0, 32),
+        Size = UDim2.new(1, -130 - 116, 0, 32),
         AnchorPoint = Vector2.new(0, 0.5),
         BackgroundColor3 = Theme.Surface, Text = "", PlaceholderText = "Search or run a command...",
         PlaceholderColor3 = Theme.TextFaint, ClearTextOnFocus = false,
@@ -5064,6 +5340,13 @@ local function buildMain()
         callback = function(on) Cfg.autoJump = on and true or false; scheduleSave() end,
     })
 
+    createToggle(movePage, {
+        key = "infJump", name = "Infinite Jump",
+        desc = "Jump again while in the air",
+        tip = "Every jump press re-triggers the Jumping state, even mid-air.",
+        accent = Theme.Accent2,
+        callback = featureCallback("Infinite Jump", Features.infJump),
+    })
     createSection(movePage, "Misc")
     createToggle(movePage, {
         key = "noclip", name = "Noclip",
@@ -5117,6 +5400,24 @@ local function buildMain()
         tip = "Switches the name above every player between display name and real username.",
         accent = Theme.Accent,
         callback = featureCallback("ESP Username", Features.espUsername),
+    })
+    createToggle(combatPage, {
+        key = "espTracers", name = "Tracer ESP",
+        desc = "Line from the bottom of the screen to each player",
+        tip = "Draws a coloured line to every player in range. Uses the same colour rules as the highlight (team / role).",
+        accent = Theme.Accent2,
+        callback = featureCallback("Tracer ESP", Features.espTracers),
+    })
+    createToggle(combatPage, {
+        key = "espTp", name = "ESP Tag Teleport",
+        desc = "Shows the TP button above each tag",
+        tip = "Same switch as the hotkey. Off hides the TP button on every ESP tag.",
+        accent = Theme.Accent,
+        callback = function(on)
+            Cfg.espTp = on and true or false
+            ESP.refreshTpButtons()
+            scheduleSave()
+        end,
     })
     createSlider(combatPage, {
         key = "espDistance", name = "ESP Max Distance", desc = "0 = unlimited • 100 - 2000 studs",
@@ -5190,6 +5491,16 @@ local function buildMain()
         accent = Theme.Accent2,
         callback = function(on) Cfg.aimFire = on and true or false; scheduleSave() end,
     })
+    createButton(combatPage, "Cycle Aim Priority", Theme.Accent2,
+        "Crosshair = closest to your crosshair, Distance = nearest player, Health = lowest health first. A toast shows the new mode.",
+        function()
+            local order = { "Crosshair", "Distance", "Health" }
+            local idx = 1
+            for i, n in ipairs(order) do if n == Cfg.aimPriority then idx = i end end
+            Cfg.aimPriority = order[idx % #order + 1]
+            scheduleSave()
+            Toast.show("Aim priority: " .. Cfg.aimPriority, Theme.Accent2, 2)
+        end)
     createButton(combatPage, "Clear Pinned Target", Theme.Off,
         "Releases a middle-click pin.",
         function() Aim.clearPin() end)
@@ -5327,18 +5638,6 @@ local function buildMain()
         tip = "Scans the map for coin parts, pulls them toward you at high speed and snaps them onto your body so the touch collect fires.",
         accent = Theme.Accent2,
         callback = featureCallback("Coin Farmer", Features.mm2Coins),
-    })
-    createSlider(gamePage, {
-        key = "mm2CoinRange", name = "Coin Pull Range", desc = "How far coins are grabbed from • 10 - 2000 studs",
-        tip = "Only coins inside this radius get pulled.",
-        min = 10, max = 2000, value = Cfg.mm2CoinRange, accent = Theme.Accent,
-        onChange = function(v) Cfg.mm2CoinRange = v; scheduleSave() end,
-    })
-    createSlider(gamePage, {
-        key = "mm2CoinSpeed", name = "Coin Pull Speed", desc = "Travel speed • 20 - 500 studs/s",
-        tip = "How fast pulled coins fly toward you.",
-        min = 20, max = 500, value = Cfg.mm2CoinSpeed, accent = Theme.Accent2,
-        onChange = function(v) Cfg.mm2CoinSpeed = v; scheduleSave() end,
     })
     createButton(gamePage, "Scan For Coins Now", Theme.Accent,
         "Refreshes the tracked coin list immediately.", function()
@@ -6025,7 +6324,7 @@ local function buildMain()
     -- ---------- Servers ----------
     createSection(toolsPage, "Servers")
     local TeleportService = game:GetService("TeleportService")
-    local Hop = { busy = false, list = nil, idx = 0, pending = nil, fails = 0 }
+    local Hop = { busy = false, list = nil, idx = 0, pending = nil, fails = 0, mode = nil }
 
     local function httpGet(url)
         local body
@@ -6042,10 +6341,12 @@ local function buildMain()
         return body
     end
 
-    function Hop.fetch()
+    function Hop.fetch(sortOrder, maxPages)
+        sortOrder = (sortOrder == "Desc") and "Desc" or "Asc"
+        maxPages = math.clamp(math.floor(tonumber(maxPages) or 5), 1, 10)
         local servers, cursor = {}, nil
-        for _ = 1, 5 do
-            local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100", game.PlaceId)
+        for _ = 1, maxPages do
+            local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&excludeFullGames=true&limit=100", game.PlaceId, sortOrder)
             if cursor then url = url .. "&cursor=" .. cursor end
             local body = httpGet(url)
             if not body then return servers, (#servers == 0) and "no http" or nil end
@@ -6141,7 +6442,7 @@ local function buildMain()
             TeleportService:TeleportToPlaceInstance(game.PlaceId, sv.id, LocalPlayer)
         end)
         if not ok then
-            markBadServer(sv.id)
+            if Hop.mode ~= "most" then markBadServer(sv.id) end
             Hop.fails = (Hop.fails or 0) + 1
             if Hop.fails >= 5 then
                 Hop.busy, Hop.list = false, nil
@@ -6154,7 +6455,7 @@ local function buildMain()
 
     track(TeleportService.TeleportInitFailed:Connect(function(player)
         if player == LocalPlayer and Hop.pending then
-            markBadServer(Hop.pending)
+            if Hop.mode ~= "most" then markBadServer(Hop.pending) end
             Hop.pending = nil
             task.delay(0.5, tryNext)
         end
@@ -6167,10 +6468,18 @@ local function buildMain()
             return
         end
         if mode == "noob" then Cfg.hopVerify = true end
-        Hop.busy, Hop.fails = true, 0
-        Toast.show(mode == "noob" and "Scanning for noob servers..." or "Searching servers...", Theme.Accent, 2)
+        Hop.busy, Hop.fails, Hop.mode = true, 0, mode
+        Toast.show(mode == "noob" and "Scanning for noob servers..."
+            or (mode == "most" and "Searching for your target player count..." or "Searching servers..."), Theme.Accent, 2)
         task.spawn(function()
-            local servers, err = Hop.fetch()
+            local servers, err
+            if mode == "most" then
+                servers, err = Hop.fetch("Desc", 10)
+            elseif mode == "low" then
+                servers, err = Hop.fetch("Asc", 4)
+            else
+                servers, err = Hop.fetch()
+            end
             local pool = {}
             for _, sv in ipairs(servers) do
                 if type(sv.id) == "string" and sv.id ~= game.JobId and not isBadServer(sv.id)
@@ -6185,7 +6494,37 @@ local function buildMain()
                 return
             end
             local list = {}
-            if mode == "noob" or mode == "low" then
+            if mode == "low" then
+                -- truly lowest population, no limit: fewest players first, ties broken by fps/ping
+                local ranked = {}
+                for _, sv in ipairs(pool) do
+                    table.insert(ranked, { sv = sv, tie = hopScore(sv, 1) + math.random() * 0.05 })
+                end
+                table.sort(ranked, function(a, b)
+                    if a.sv.playing ~= b.sv.playing then return a.sv.playing < b.sv.playing end
+                    return a.tie > b.tie
+                end)
+                for _, e in ipairs(ranked) do table.insert(list, e.sv) end
+                Toast.show(string.format("Lowest-pop server: %d/%d players",
+                    ranked[1].sv.playing, ranked[1].sv.maxPlayers), Theme.Accent, 3)
+            elseif mode == "most" then
+                -- fullest joinable server: fewest free slots first (1 free = best), ties by ping
+                local ranked = {}
+                for _, sv in ipairs(pool) do
+                    local pingPenalty = (type(sv.ping) == "number" and sv.ping > 0) and math.clamp(sv.ping / 1000, 0, 0.5) or 0.25
+                    table.insert(ranked, { sv = sv, tie = pingPenalty + math.random() * 0.05 })
+                end
+                local target = math.floor(tonumber(Cfg.mostTarget) or 12)
+                table.sort(ranked, function(a, b)
+                    local da, db = math.abs(a.sv.playing - target), math.abs(b.sv.playing - target)
+                    if da ~= db then return da < db end
+                    return a.tie < b.tie
+                end)
+                for _, e in ipairs(ranked) do table.insert(list, e.sv) end
+                local top = ranked[1].sv
+                Toast.show(string.format("Target %d players -> best match: %d/%d players",
+                    target, top.playing, top.maxPlayers), Theme.Accent, 3)
+            elseif mode == "noob" then
                 local limit = Cfg.hopMax or 8
                 local under = {}
                 for _, sv in ipairs(pool) do
@@ -6301,7 +6640,7 @@ local function buildMain()
 
     createSlider(toolsPage, {
         key = "hopMax", name = "Low-Pop Limit", desc = "Max players allowed in the server • 1 - 30",
-        tip = "Join Low-Pop / Hunt Noob only picks servers with this many players or fewer.",
+        tip = "Hunt Noob only picks servers with this many players or fewer. Join Low-Pop ignores this and always takes the emptiest server.",
         min = 1, max = 30, value = Cfg.hopMax or 8, accent = Theme.Accent,
         onChange = function(v) Cfg.hopMax = v; scheduleSave() end,
     })
@@ -6333,11 +6672,17 @@ local function buildMain()
             startHop("noob")
         end)
     createButton(toolsPage, "Join Low-Pop Server", Theme.Accent2,
-        "Single hop to the freshest low-pop lobby (no account-age check).",
+        "Hops to the lowest-population public server available. No player limit; the Low-Pop Limit slider only applies to Hunt Noob.",
         function() startHop("low") end)
-    createButton(toolsPage, "Join Random Server", Theme.Accent,
-        "Teleports you to a random other public server that isn't full.",
-        function() startHop("random") end)
+    createSlider(toolsPage, {
+        key = "mostTarget", name = "Most-Players Target", desc = "Server e koto jon player thakbe • 1 - 30",
+        tip = "Join Most-Players Server picks the public server whose player count is closest to this number (never a full server).",
+        min = 1, max = 30, value = Cfg.mostTarget or 12, accent = Theme.Amber,
+        onChange = function(v) Cfg.mostTarget = v; scheduleSave() end,
+    })
+    createButton(toolsPage, "Join Most-Players Server", Theme.Amber,
+        "Hops to the public server whose player count is closest to the Most-Players Target slider.",
+        function() startHop("most") end)
     createButton(toolsPage, "Clear Sweaty Server List", Theme.Off,
         "Forgets the servers that were marked too sweaty so they can be picked again.",
         function()
@@ -6921,7 +7266,7 @@ local function buildMain()
     createSection(settingsPage, "Keybinds")
     for _, spec in ipairs({
         { id = "toggleUI", name = "Show / Hide Panel", desc = "Toggles the whole window" },
-        { id = "minimize", name = "Minimize Panel", desc = "Collapse to the floating E button" },
+        { id = "minimize", name = "Minimize Panel", desc = "Collapse to the floating logo button" },
         { id = "fly", name = "Toggle Fly", desc = "Quick on / off for Fly Hack Mode" },
         { id = "noclip", name = "Toggle Noclip", desc = "Quick on / off for Noclip" },
         { id = "freecam", name = "Toggle Freecam", desc = "Quick on / off for the free camera" },
@@ -6968,8 +7313,6 @@ local function buildMain()
         pcall(function() UI.sliders.hitboxScale.Set(2) end)
         pcall(function() UI.sliders.autoClickCps.Set(10) end)
         pcall(function() UI.sliders.espDistance.Set(0) end)
-        pcall(function() UI.sliders.mm2CoinRange.Set(700) end)
-        pcall(function() UI.sliders.mm2CoinSpeed.Set(400) end)
         pcall(function() UI.sliders.jumpPower.Set(0) end)
         pcall(function() UI.toggles.liteUI.Set(false, true) end)
         pcall(function() UI.toggles.perfGuard.Set(false, true) end)
@@ -7241,7 +7584,7 @@ local function buildMain()
     end)
 
     -- ---------- Minimize ----------
-    local MINI_TWEEN = TweenInfo.new(0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    local MINI_TWEEN = TweenInfo.new(0.46, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
     local minToken = 0
     local setMinimized
 
@@ -7254,6 +7597,10 @@ local function buildMain()
             local stroke = m:FindFirstChildOfClass("UIStroke")
             if stroke then
                 TweenService:Create(stroke, info, { Transparency = visible and 0 or 1 }):Play()
+            end
+            local logo = m:FindFirstChild("Logo")
+            if logo then
+                TweenService:Create(logo, info, { ImageTransparency = visible and 0 or 1 }):Play()
             end
         end)
     end
@@ -7268,14 +7615,26 @@ local function buildMain()
             AutoButtonColor = false, ZIndex = 50,
         }, ScreenGui)
         addCorner(m, 14)
-        create("UIGradient", { Color = ColorSequence.new(Theme.Accent, Theme.Accent2), Rotation = 45 }, m)
+        local logoId = EkantoAssets.getLogo()
+        if logoId then
+            m.Text = ""
+            local img = create("ImageLabel", {
+                Name = "Logo", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+                Image = logoId, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch,
+                ImageRectOffset = Vector2.new(9, 5), ImageRectSize = Vector2.new(142, 142),
+                BorderSizePixel = 0, ZIndex = 51,
+            }, m)
+            addCorner(img, 14)
+        else
+            create("UIGradient", { Color = ColorSequence.new(Theme.Accent, Theme.Accent2), Rotation = 45 }, m)
+        end
         local stroke = addStroke(m, Theme.Accent, 1.5, 0)
         stroke.Transparency = 1
         MiniState.frame = m
         MiniState.bag = {}
         makeDraggable(m, m, function() setMinimized(false) end, MiniState.bag, true)
         clampOnScreen(m, 60)
-        fadeMini(m, true, 0.2)
+        fadeMini(m, true, 0.3)
         return m
     end
 
@@ -7283,8 +7642,8 @@ local function buildMain()
         local m, bag = MiniState.frame, MiniState.bag
         MiniState.frame, MiniState.bag = nil, nil
         if not m then return end
-        fadeMini(m, false, 0.15)
-        task.delay(0.2, function()
+        fadeMini(m, false, 0.22)
+        task.delay(0.26, function()
             if bag then
                 for _, c in ipairs(bag) do pcall(function() c:Disconnect() end) end
             end
@@ -7316,8 +7675,8 @@ local function buildMain()
         local myToken = minToken
         Tooltip.hide()
         if state then
-            fadeBody(1, 0.22)
-            fadeShadow(1, 0.26)
+            fadeBody(1, 0.3)
+            fadeShadow(1, 0.34)
             local pos = Main.Position + miniDelta()
             local tw = TweenService:Create(Main, MINI_TWEEN, { Size = MINI_SIZE, Position = pos })
             tw.Completed:Connect(function()
@@ -7339,8 +7698,8 @@ local function buildMain()
             bgStroke.Transparency = 1
             bgBorder.Transparency = 1
             fadeShadow(1, 0.2)
-            fadeBody(0, 0.3)
-            fadeShadow(0, 0.34)
+            fadeBody(0, 0.42)
+            fadeShadow(0, 0.46)
             TweenService:Create(Main, MINI_TWEEN, { Size = PanelSize, Position = pos - miniDelta() }):Play()
             task.delay(MINI_TWEEN.Time, function()
                 if Main then clampOnScreen(Main) end
@@ -7366,7 +7725,7 @@ local function buildMain()
             TweenService:Create(scale, ENTRY_INFO, { Scale = userScale() }):Play()
         else
             local tw = TweenService:Create(scale,
-                TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                TweenInfo.new(0.24, Enum.EasingStyle.Sine, Enum.EasingDirection.In),
                 { Scale = ENTRY_START_SCALE * userScale() })
             tw.Completed:Connect(function()
                 if myToken == toggleToken and not mainShown and Main and Main.Parent then
@@ -7379,6 +7738,7 @@ local function buildMain()
 
     local function toggleEspTp()
         Cfg.espTp = not Cfg.espTp
+        pcall(function() UI.toggles.espTp.Set(Cfg.espTp, true) end)
         ESP.refreshTpButtons()
         scheduleSave()
         Toast.show("ESP Teleport " .. (Cfg.espTp and "enabled" or "disabled"),
@@ -7472,7 +7832,10 @@ local function buildMain()
             end
             return nil
         elseif cmd == "hop" or cmd == "lowpop" then
-            return function() startHop(a1 == "random" and "random" or "low") end
+            return function()
+                startHop(a1 == "random" and "random"
+                    or ((a1 == "most" or a1 == "full") and "most" or "low"))
+            end
         elseif cmd == "noob" or cmd == "hunt" then
             return function()
                 Cfg.hopBad, Cfg.hopTries, Cfg.hopVerify = {}, 0, true
@@ -7507,8 +7870,6 @@ local function buildMain()
             return function() UI.sliders.speedBrake.Set(tonumber(a1)) end
         elseif cmd == "aura" and tonumber(a1) then
             return function() UI.sliders.auraRadius.Set(tonumber(a1)) end
-        elseif cmd == "coinrange" and tonumber(a1) then
-            return function() UI.sliders.mm2CoinRange.Set(tonumber(a1)) end
         elseif cmd == "noobage" and tonumber(a1) then
             return function() UI.sliders.noobMaxAge.Set(tonumber(a1)) end
         elseif (cmd == "tp" or cmd == "wp") and tonumber(a1) then
