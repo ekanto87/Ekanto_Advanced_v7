@@ -325,7 +325,8 @@ local TOGGLE_KEYS = { "fly", "godMode", "invisible", "esp", "aura", "optimizer",
     "noclip", "antiAfk", "espInfo", "espUsername", "espBox", "aimLock", "aimHead", "aimNpc", "aimFire",
     "aimPredict", "aimWallCheck", "netSleep", "speedLegacy", "smartHop", "auraPlayers", "fallRescue",
     "teamCheck", "fovCircle", "hitbox", "autoClick", "freecam", "autoJump", "antiFling",
-    "mm2Roles", "mm2Notify", "mm2Coins", "mm2GunRadar", "espTp", "espTracers", "infJump" }
+    "mm2Roles", "mm2Notify", "mm2Coins", "mm2GunRadar", "espTp", "espTracers", "infJump",
+    "waterWalk", "seaBeast", "autoChest", "dangerGuard" }
 local PASSIVE_RESTORE = { godMode = true, invisible = true, esp = true,
     optimizer = true, noFog = true, fullBright = true, antiAfk = true, espInfo = true,
     espUsername = true, espBox = true, aimLock = true, aimHead = true, aimNpc = true, aimFire = true,
@@ -351,10 +352,11 @@ local DEFAULT_CONFIG = {
     antiFling = true,
     mm2Roles = false, mm2Notify = false, mm2Coins = false,
     mm2CoinRange = 2000, mm2CoinSpeed = 500,
-    mm2GunRadar = false,
+    mm2GunRadar = false, waterWalk = false, seaBeast = false, autoChest = false, chestSpeed = 5,
+    dangerGuard = false, dangerRadius = 45,
     espTp = true,
     espTracers = false, infJump = false, aimPriority = "Crosshair",
-    timeOfDay = 0, camFov = 0, gravity = 0,
+    timeOfDay = 0, camFov = 0, gravity = 0, boatSpeed = 0,
     auraRadius = AURA_RADIUS_DEFAULT,
     microStep = 20, netSleep = true, speedLegacy = false, smartHop = true,
     auraPlayers = false,
@@ -1027,9 +1029,11 @@ local function applyConfigData(data)
     if type(data.autoClickCps) == "number" then Cfg.autoClickCps = math.clamp(math.floor(data.autoClickCps + 0.5), 1, 60) end
     if type(data.espDistance) == "number" then Cfg.espDistance = math.clamp(math.floor(data.espDistance + 0.5), 0, 2000) end
     if type(data.jumpPower) == "number" then Cfg.jumpPower = math.clamp(math.floor(data.jumpPower + 0.5), 0, 500) end
-    if type(data.timeOfDay) == "number" then Cfg.timeOfDay = math.clamp(data.timeOfDay, 0, 24) end
     if type(data.camFov) == "number" then Cfg.camFov = math.clamp(math.floor(data.camFov + 0.5), 0, 130) end
     if type(data.gravity) == "number" then Cfg.gravity = math.clamp(math.floor(data.gravity + 0.5), 0, 400) end
+    if type(data.boatSpeed) == "number" then Cfg.boatSpeed = math.clamp(math.floor(data.boatSpeed + 0.5), 0, 3) end
+    if type(data.chestSpeed) == "number" then Cfg.chestSpeed = (data.chestSpeed >= 1 and data.chestSpeed <= 10) and math.floor(data.chestSpeed + 0.5) or 5 end
+    if type(data.dangerRadius) == "number" then Cfg.dangerRadius = math.clamp(math.floor(data.dangerRadius + 0.5), 20, 100) end
     if type(data.theme) == "string" then
         for _, pr in ipairs(THEME_PRESETS) do
             if pr.name == data.theme then Cfg.theme = pr.name end
@@ -1046,13 +1050,6 @@ local function applyConfigData(data)
     end
     if type(data.textBoost) == "number" then Cfg.textBoost = math.clamp(math.floor(data.textBoost + 0.5), 0, 4) end
     if type(data.verifiedAt) == "number" then Cfg.verifiedAt = data.verifiedAt end
-    if type(data.renderLevel) == "number" then Cfg.renderLevel = math.clamp(math.floor(data.renderLevel + 0.5), 0, 10) end
-    if type(data.fpsCap) == "number" then Cfg.fpsCap = math.clamp(math.floor(data.fpsCap + 0.5), 0, 240) end
-    if type(data.animCap) == "number" then Cfg.animCap = math.clamp(math.floor(data.animCap + 0.5), 0, 500) end
-    if type(data.viewDist) == "number" then Cfg.viewDist = math.clamp(math.floor(data.viewDist + 0.5), 0, 5000) end
-    if type(data.liteUI) == "boolean" then Cfg.liteUI = data.liteUI end
-    if type(data.perfGuard) == "boolean" then Cfg.perfGuard = data.perfGuard end
-    if type(data.guardFps) == "number" then Cfg.guardFps = math.clamp(math.floor(data.guardFps + 0.5), 15, 60) end
     if type(data.aimPriority) == "string" then
         local okp = { Crosshair = true, Distance = true, Health = true }
         if okp[data.aimPriority] then Cfg.aimPriority = data.aimPriority end
@@ -1530,8 +1527,9 @@ end
 -- ---------- 6d2. Freecam ----------
 local Freecam = { active = false, yaw = 0, pitch = 0, pos = Vector3.zero, savedType = nil, savedWalk = nil,
     savedUseJump = nil, savedJumpPower = nil, savedJumpHeight = nil,
-    mouseConn = nil, hud = nil, hudLabel = nil }
+    mouseConn = nil, hud = nil, hudLabel = nil, locked = false, keyConn = nil }
 local FREECAM_BIND = "EkantoFreecam"
+local FREECAM_LOCK_KEY = Enum.KeyCode.Z   -- toggles the mouse lock while in freecam
 
 function Freecam.ensureHud()
     if Freecam.hud and Freecam.hud.Parent then return end
@@ -1539,7 +1537,7 @@ function Freecam.ensureHud()
         Name = "FreecamHud",
         AnchorPoint = Vector2.new(0.5, 1),
         Position = UDim2.new(0.5, 0, 1, -22),
-        Size = UDim2.fromOffset(340, 30),
+        Size = UDim2.fromOffset(440, 30),
         BackgroundColor3 = Theme.Surface,
         BackgroundTransparency = 0.12,
         BorderSizePixel = 0, Active = false, ZIndex = 70,
@@ -1548,7 +1546,7 @@ function Freecam.ensureHud()
     addStroke(h, Theme.Hairline, 1, 0.45)
     Freecam.hudLabel = create("TextLabel", {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-        Text = "FREECAM   WASD move   SPACE up   SHIFT down   V exit",
+        Text = "FREECAM   WASD move   SPACE up   SHIFT down   Z mouse lock   V exit",
         TextSize = 12, TextColor3 = Theme.Text,
     }, h)
     Freecam.hud = h
@@ -1587,6 +1585,18 @@ function Freecam.thaw(hum)
     Freecam.savedJumpPower, Freecam.savedJumpHeight = nil, nil
 end
 
+-- Mouse lock is OFF by default and only changes when you press the lock key.
+-- locked   = cursor hidden, mouse moves the camera directly
+-- unlocked = normal cursor, hold the right mouse button to look around
+function Freecam.setLock(on)
+    Freecam.locked = on and true or false
+    pcall(function()
+        UserInputService.MouseBehavior = Freecam.locked and Enum.MouseBehavior.LockCenter
+            or Enum.MouseBehavior.Default
+        UserInputService.MouseIconEnabled = not Freecam.locked
+    end)
+end
+
 function Freecam.enable()
     local cam = workspace.CurrentCamera
     if not cam or Freecam.active then return end
@@ -1599,13 +1609,23 @@ function Freecam.enable()
     local _, hum = getCharacterParts()
     Freecam.freeze(hum)
 
-    -- hard mouse lock: the default camera module keeps resetting MouseBehavior back to
-    -- Default, so we force it again on every change instead of only once
-    pcall(function() UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter end)
+    -- starts unlocked; the lock key switches it. While locked, the default camera module
+    -- keeps resetting MouseBehavior, so it is forced back on every change.
+    Freecam.setLock(false)
     if Freecam.mouseConn then pcall(function() Freecam.mouseConn:Disconnect() end) end
     Freecam.mouseConn = UserInputService:GetPropertyChangedSignal("MouseBehavior"):Connect(function()
-        if Freecam.active and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+        if Freecam.active and Freecam.locked
+            and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
             pcall(function() UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter end)
+        end
+    end)
+    if Freecam.keyConn then pcall(function() Freecam.keyConn:Disconnect() end) end
+    Freecam.keyConn = UserInputService.InputBegan:Connect(function(input, processed)
+        if processed or not Freecam.active then return end
+        if input.KeyCode == FREECAM_LOCK_KEY and not UserInputService:GetFocusedTextBox() then
+            Freecam.setLock(not Freecam.locked)
+            Toast.show(Freecam.locked and "Freecam mouse lock ON" or "Freecam mouse lock OFF",
+                Freecam.locked and Theme.Accent2 or Theme.Off, 1.5)
         end
     end)
 
@@ -1621,17 +1641,19 @@ function Freecam.step(dt)
     if not Freecam.active then return end
     local cam = workspace.CurrentCamera
     if not cam then return end
-    if UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+    if Freecam.locked and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
         pcall(function() UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter end)
     end
     if cam.CameraType ~= Enum.CameraType.Scriptable then
         cam.CameraType = Enum.CameraType.Scriptable
     end
 
-    local delta = UserInputService:GetMouseDelta()
     local sens = 0.0026
-    Freecam.yaw -= delta.X * sens
-    Freecam.pitch = math.clamp(Freecam.pitch - delta.Y * sens, math.rad(-89), math.rad(89))
+    if Freecam.locked or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+        local delta = UserInputService:GetMouseDelta()
+        Freecam.yaw -= delta.X * sens
+        Freecam.pitch = math.clamp(Freecam.pitch - delta.Y * sens, math.rad(-89), math.rad(89))
+    end
     local rot = CFrame.fromEulerAnglesYXZ(Freecam.pitch, Freecam.yaw, 0)
 
     local shiftDown = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
@@ -1674,13 +1696,18 @@ function Freecam.disable()
     Freecam.active = false
     pcall(function() RunService:UnbindFromRenderStep(FREECAM_BIND) end)
     if Freecam.mouseConn then pcall(function() Freecam.mouseConn:Disconnect() end); Freecam.mouseConn = nil end
+    if Freecam.keyConn then pcall(function() Freecam.keyConn:Disconnect() end); Freecam.keyConn = nil end
     Freecam.hideHud()
     local cam = workspace.CurrentCamera
     if cam and Freecam.savedType then cam.CameraType = Freecam.savedType end
     local _, hum = getCharacterParts()
     Freecam.thaw(hum)
     Freecam.savedType = nil
-    pcall(function() UserInputService.MouseBehavior = Enum.MouseBehavior.Default end)
+    Freecam.locked = false
+    pcall(function()
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        UserInputService.MouseIconEnabled = true
+    end)
 end
 
 -- ============================================================
@@ -1856,17 +1883,67 @@ function Speed.exit()
 end
 
 -- ---------- 6e2. Anti-Fling / Anti-Void ----------
-local function antiFlingStep()
-    if not Cfg.antiFling then return end
-    local _, _, hrp = getCharacterParts()
-    if not hrp then return end
-    local v = hrp.AssemblyLinearVelocity
-    if v.Magnitude > 900 then
-        hrp.AssemblyLinearVelocity = v.Unit * 180
-    end
-    if hrp.Position.Y < -500 then
-        hrp.CFrame = CFrame.new(hrp.Position.X, 150, hrp.Position.Z)
-        hrp.AssemblyLinearVelocity = Vector3.zero
+local antiFlingStep
+do
+    local safeCF, safeAt, lastToast = nil, 0, 0
+    antiFlingStep = function()
+        if not Cfg.antiFling then return end
+        local char, hum, hrp = getCharacterParts()
+        if not hrp or not hum then return end
+        -- 1) other players cannot push you: their body parts stop colliding with you
+        --    (fling exploits work only through collision)
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                local c = plr.Character
+                if c then
+                    for _, p in ipairs(c:GetChildren()) do
+                        if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+                    end
+                    local ph = c:FindFirstChild("HumanoidRootPart")
+                    if ph and ph.CanCollide then ph.CanCollide = false end
+                end
+            end
+        end
+        -- 2) remember the last safe ground spot
+        local now = os.clock()
+        local v = hrp.AssemblyLinearVelocity
+        local w = hrp.AssemblyAngularVelocity
+        local scripted = Cfg.fly or Cfg.autoChest or Cfg.freecam
+        if not scripted and now - safeAt > 0.25 and hum.FloorMaterial ~= Enum.Material.Air
+            and v.Magnitude < 70 and hum.Health > 0 then
+            safeCF = hrp.CFrame
+            safeAt = now
+        end
+        -- 3) a fling = huge speed or spin: cancel it, go back to the safe spot
+        local flung = (v.Magnitude > 320 and not scripted) or w.Magnitude > 90
+        if flung then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+            for _, p in ipairs(char:GetChildren()) do
+                if p:IsA("BasePart") then
+                    p.AssemblyLinearVelocity = Vector3.zero
+                    p.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+            if safeCF and (hrp.Position - safeCF.Position).Magnitude > 40 then
+                hrp.CFrame = safeCF + Vector3.new(0, 3, 0)
+            end
+            if now - lastToast > 3 then
+                lastToast = now
+                Toast.show("Anti-Fling: fling blocked", Theme.Accent2, 2)
+            end
+        end
+        -- 4) void: fell under the map -> back to safe ground
+        local voidY = workspace.FallenPartsDestroyHeight + 150
+        if hrp.Position.Y < voidY or (v.Y < -300 and safeCF and hrp.Position.Y < safeCF.Position.Y - 120) then
+            if safeCF then
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.CFrame = safeCF + Vector3.new(0, 3, 0)
+            else
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.CFrame = CFrame.new(hrp.Position.X, 150, hrp.Position.Z)
+            end
+        end
     end
 end
 
@@ -2098,7 +2175,10 @@ function ESP.removeTag(player)
     end
 end
 
+ESP.invBoxes = {}
 function ESP.removeHighlight(player)
+    local ib = ESP.invBoxes[player]
+    if ib then pcall(function() ib:Destroy() end); ESP.invBoxes[player] = nil end
     local h = ESP.highlights[player]
     if h then
         pcall(function() h:Destroy() end)
@@ -2192,6 +2272,38 @@ function ESP.update()
             local from = myHrp and myHrp.Position or cam.CFrame.Position
             local dist = (root.Position - from).Magnitude
             local roleTag = RoleLabelFor(player)
+            -- invisible players: every body part transparent, so a normal highlight shows nothing.
+            -- Re-checked 3x per second; they get a solid always-on-top box around the root part.
+            local nowT = os.clock()
+            if nowT - (t.invAt or 0) > 0.3 then
+                t.invAt = nowT
+                local seen = false
+                for _, p in ipairs(char:GetChildren()) do
+                    if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart"
+                        and p.Transparency < 0.9 and p.LocalTransparencyModifier < 0.9 then
+                        seen = true
+                        break
+                    end
+                end
+                t.invisible = not seen
+                local ib = ESP.invBoxes[player]
+                if t.invisible then
+                    if not ib or not ib.Parent or ib.Adornee ~= root then
+                        if ib then pcall(function() ib:Destroy() end) end
+                        ib = create("BoxHandleAdornment", {
+                            Name = "EkantoInvisible", Adornee = root, Size = Vector3.new(4, 6, 2),
+                            AlwaysOnTop = true, ZIndex = 10, Transparency = 0.45,
+                            Color3 = ESP.colorFor(player),
+                        }, ESP.folder)
+                        ESP.invBoxes[player] = ib
+                    end
+                    ib.Color3 = ESP.colorFor(player)
+                elseif ib then
+                    pcall(function() ib:Destroy() end)
+                    ESP.invBoxes[player] = nil
+                end
+            end
+            if t.invisible then roleTag = "INVISIBLE" .. (roleTag and (" • " .. roleTag) or "") end
             t.distL.Text = math.floor(dist) .. " studs" .. (roleTag and ("  •  " .. roleTag) or "")
             local visible = (distLimit <= 0) or (dist <= distLimit)
             local hum = t.hum
@@ -2211,7 +2323,7 @@ function ESP.update()
             end
 
             -- box esp
-            if Cfg.espBox and visible and t.box then
+            if (Cfg.espBox or t.invisible) and visible and t.box then
                 local head = char:FindFirstChild("Head")
                 local topPos = head and head.Position or (root.Position + Vector3.new(0, 2, 0))
                 local botPos = root.Position - Vector3.new(0, 3, 0)
@@ -2546,6 +2658,456 @@ function GameMode.coinStep(dt)
             pcall(fti, hrp, coin, 0)
             pcall(fti, hrp, coin, 1)
         end
+    end
+end
+
+-- ---------- Boat speed (Blox Fruits and any game with VehicleSeat boats) ----------
+-- While you sit in a boat's VehicleSeat, MaxSpeed and Torque are multiplied. The
+-- original values are remembered and put back when you get off, change boat or set 0.
+GameMode.boatSeat = nil
+GameMode.boatBase = nil
+
+function GameMode.boatRestore()
+    local seat, base = GameMode.boatSeat, GameMode.boatBase
+    GameMode.boatSeat, GameMode.boatBase = nil, nil
+    if seat and base and seat.Parent then
+        pcall(function()
+            seat.MaxSpeed = base.speed
+            seat.Torque = base.torque
+        end)
+    end
+end
+
+function GameMode.boatStep(dt)
+    local mult = Cfg.boatSpeed or 0
+    local _, hum = getCharacterParts()
+    local seat = hum and hum.SeatPart
+    if mult <= 1 or not seat or not seat:IsA("VehicleSeat") or not seat.Parent then
+        if GameMode.boatSeat then GameMode.boatRestore() end
+        return
+    end
+    if GameMode.boatSeat ~= seat then
+        GameMode.boatRestore()
+        GameMode.boatSeat = seat
+        GameMode.boatBase = { speed = seat.MaxSpeed, torque = seat.Torque }
+    end
+    local base = GameMode.boatBase
+    pcall(function()
+        local wantSpeed, wantTorque = base.speed * mult, base.torque * mult
+        if seat.MaxSpeed ~= wantSpeed then seat.MaxSpeed = wantSpeed end
+        if seat.Torque ~= wantTorque then seat.Torque = wantTorque end
+    end)
+end
+
+-- ---------- Auto Chest (Blox Fruits) ----------
+-- Chests anywhere on the map are collected, nearest first: the ones around you, then
+-- the next closest, and so on across the map. You fly to each at the speed from the
+-- slider, touch it, then go to the next. A chest that is still there after 3 visits
+-- is skipped for 30 seconds.
+GameMode.CHEST_AREA = math.huge   -- whole map, nearest chest first
+GameMode.chests = {}
+GameMode.chestSkip = {}
+GameMode.chestTries = {}
+GameMode.chestScanAt = 0
+GameMode.chestTarget = nil
+GameMode.chestWaitUntil = 0
+GameMode.chestLastT = 0
+GameMode.chestEmptyToast = false
+GameMode.chestCollide = {}   -- parts whose CanCollide was switched off while flying
+
+function GameMode.chestScan()
+    local out = {}
+    local function consider(inst)
+        if (inst:IsA("Model") or inst:IsA("BasePart"))
+            and string.find(string.lower(inst.Name), "chest", 1, true)
+            and not (inst:IsA("Model") and inst:FindFirstChildOfClass("Humanoid")) then
+            out[#out + 1] = inst
+        end
+    end
+    for _, c in ipairs(workspace:GetChildren()) do consider(c) end
+    local folder = workspace:FindFirstChild("ChestModels")
+    if folder then
+        for _, c in ipairs(folder:GetChildren()) do consider(c) end
+    end
+    return out
+end
+
+-- walk through walls / rocks while flying to a chest, put collision back afterwards
+function GameMode.chestSolid(char, solid)
+    if solid then
+        for part in pairs(GameMode.chestCollide) do
+            if part.Parent then pcall(function() part.CanCollide = true end) end
+            GameMode.chestCollide[part] = nil
+        end
+    elseif char then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.CanCollide then
+                GameMode.chestCollide[p] = true
+                p.CanCollide = false
+            end
+        end
+    end
+end
+
+function GameMode.chestStop()
+    local char = getCharacterParts()
+    GameMode.chestSolid(char, true)
+    GameMode.chestTarget = nil
+end
+
+-- Same instant jump as the first version (no flying, so the server never pulls you back).
+-- Speed level 1 - 10 only sets how quickly it moves on to the next chest.
+GameMode.chestAt = 0
+
+function GameMode.chestStep(dt)
+    if not Cfg.autoChest then return end
+    local now = os.clock()
+    local level = math.clamp(Cfg.chestSpeed or 5, 1, 10)
+    if now - GameMode.chestAt < 0.12 + (10 - level) * 0.14 then return end
+
+    local char, hum, hrp = getCharacterParts()
+    if not (char and hum and hrp) or hum.Health <= 0 or hum.SeatPart then return end
+
+    if now - GameMode.chestScanAt > 2 then
+        GameMode.chestScanAt = now
+        GameMode.chests = GameMode.chestScan()
+    end
+
+    -- nearest chest anywhere on the map
+    local best, bestPart, bestD = nil, nil, math.huge
+    for _, chest in ipairs(GameMode.chests) do
+        if chest.Parent and (GameMode.chestSkip[chest] or 0) < now then
+            local part = GameMode.beastPart(chest)
+            if part then
+                local d = (part.Position - hrp.Position).Magnitude
+                if d < bestD then best, bestPart, bestD = chest, part, d end
+            end
+        end
+    end
+
+    if not best then
+        if not GameMode.chestEmptyToast then
+            GameMode.chestEmptyToast = true
+            Toast.show("Auto Chest: no chests left to collect", Theme.Off, 2.5)
+        end
+        return
+    end
+    GameMode.chestEmptyToast = false
+    GameMode.chestAt = now
+
+    local tries = (GameMode.chestTries[best] or 0) + 1
+    GameMode.chestTries[best] = tries
+    if tries >= 3 then
+        GameMode.chestSkip[best] = now + 30
+        GameMode.chestTries[best] = 0
+    end
+
+    hrp.CFrame = CFrame.new(bestPart.Position + Vector3.new(0, 3, 0))
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    pcall(function() Speed.lastSafe = hrp.Position end)
+    if typeof(firetouchinterest) == "function" then
+        pcall(firetouchinterest, hrp, bestPart, 0)
+        pcall(firetouchinterest, hrp, bestPart, 1)
+    end
+end
+
+-- ---------- Sea Beast tracker (Blox Fruits) ----------
+-- Every sea beast gets a marker (glow + name + distance) that shows through walls and
+-- fog, and the nearest one is also listed at the top of the screen with its X/Y/Z so
+-- you can sail straight to it. A notification appears the moment a new one spawns.
+GameMode.beasts = {}      -- model -> { part, hl, gui, dist }
+GameMode.beastScanAt = 0
+GameMode.beastHud = nil
+GameMode.BEAST_COLOR = Color3.fromRGB(255, 90, 90)
+
+function GameMode.beastPart(model)
+    if not model or not model.Parent then return nil end
+    if model:IsA("BasePart") then return model end
+    return model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+        or model:FindFirstChildWhichIsA("BasePart", true)
+end
+
+function GameMode.beastClear()
+    for model, d in pairs(GameMode.beasts) do
+        pcall(function() d.hl:Destroy() end)
+        pcall(function() d.gui:Destroy() end)
+        GameMode.beasts[model] = nil
+    end
+    if GameMode.beastHud then
+        pcall(function() GameMode.beastHud:Destroy() end)
+        GameMode.beastHud, GameMode.beastHudUI = nil, nil
+    end
+end
+
+function GameMode.beastScan()
+    local found = {}
+    local folder = workspace:FindFirstChild("SeaBeasts")
+    if folder then
+        for _, m in ipairs(folder:GetChildren()) do
+            if m:IsA("Model") or m:IsA("BasePart") then found[m] = true end
+        end
+    end
+    -- other games / renamed folder: look at workspace's direct children by name
+    if not next(found) then
+        for _, m in ipairs(workspace:GetChildren()) do
+            if (m:IsA("Model") or m:IsA("BasePart"))
+                and string.find(string.lower(m.Name), "seabeast", 1, true) then
+                found[m] = true
+            end
+        end
+    end
+    return found
+end
+
+function GameMode.beastStep(dt)
+    if not Cfg.seaBeast then return end
+    local now = os.clock()
+    if now - GameMode.beastScanAt > 1 then
+        GameMode.beastScanAt = now
+        local found = GameMode.beastScan()
+        for model, d in pairs(GameMode.beasts) do
+            if not found[model] or not model.Parent then
+                pcall(function() d.hl:Destroy() end)
+                pcall(function() d.gui:Destroy() end)
+                GameMode.beasts[model] = nil
+            end
+        end
+        for model in pairs(found) do
+            local part = GameMode.beastPart(model)
+            if part and not GameMode.beasts[model] then
+                local hl = create("Highlight", {
+                    Name = "EkantoSeaBeast", Adornee = model,
+                    FillColor = GameMode.BEAST_COLOR, FillTransparency = 0.55,
+                    OutlineColor = Color3.fromRGB(255, 255, 255), OutlineTransparency = 0,
+                    DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+                }, ScreenGui)
+                local gui = create("BillboardGui", {
+                    Name = "EkantoSeaBeastTag", Adornee = part,
+                    Size = UDim2.fromOffset(170, 42), StudsOffset = Vector3.new(0, 14, 0),
+                    AlwaysOnTop = true, MaxDistance = math.huge, LightInfluence = 0, ResetOnSpawn = false,
+                }, ScreenGui)
+                local title = create("TextLabel", {
+                    Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, Text = "SEA BEAST",
+                    TextSize = 16, TextColor3 = GameMode.BEAST_COLOR,
+                    TextStrokeTransparency = 0.3, TextStrokeColor3 = Theme.Black,
+                }, gui)
+                local dist = create("TextLabel", {
+                    Position = UDim2.fromOffset(0, 20), Size = UDim2.new(1, 0, 0, 18),
+                    BackgroundTransparency = 1, Text = "", TextSize = 13, TextColor3 = Theme.White,
+                    TextStrokeTransparency = 0.3, TextStrokeColor3 = Theme.Black,
+                }, gui)
+                for _, l in ipairs({ title, dist }) do
+                    l:SetAttribute("NoTheme", true); l:SetAttribute("NoFont", true); l:SetAttribute("NoBoost", true)
+                end
+                GameMode.beasts[model] = { part = part, hl = hl, gui = gui, dist = dist }
+                local _, _, hrp = getCharacterParts()
+                local p = part.Position
+                local d = hrp and math.floor((p - hrp.Position).Magnitude) or 0
+                Toast.show(string.format("Sea Beast spotted  •  %d studs away", d), GameMode.BEAST_COLOR, 4)
+            end
+        end
+    end
+
+    -- live distance on every marker + the nearest one in the top bar
+    local _, _, hrp = getCharacterParts()
+    local nearest, nearestD, count = nil, math.huge, 0
+    for model, d in pairs(GameMode.beasts) do
+        if d.part and d.part.Parent then
+            count += 1
+            local dd = hrp and (d.part.Position - hrp.Position).Magnitude or 0
+            d.dist.Text = math.floor(dd) .. " studs"
+            if dd < nearestD then nearest, nearestD = d, dd end
+        end
+    end
+
+    if count == 0 then
+        if GameMode.beastHud then
+            pcall(function() GameMode.beastHud:Destroy() end)
+            GameMode.beastHud, GameMode.beastHudUI = nil, nil
+        end
+        return
+    end
+
+    -- clean pill:  ● SEA BEAST   432 studs   ➤   (arrow points toward the beast)
+    if not (GameMode.beastHud and GameMode.beastHud.Parent) then
+        local h = create("Frame", {
+            Name = "SeaBeastHud", AnchorPoint = Vector2.new(0.5, 0),
+            Position = UDim2.new(0.5, 0, 0, 30), Size = UDim2.fromOffset(268, 46),
+            BackgroundColor3 = Theme.Surface, BackgroundTransparency = 1,
+            BorderSizePixel = 0, Active = false, ZIndex = 70,
+        }, ScreenGui)
+        addCorner(h, 23)
+        local stroke = addStroke(h, GameMode.BEAST_COLOR, 1, 1)
+        local dot = create("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 18, 0.5, 0),
+            Size = UDim2.fromOffset(9, 9), BackgroundColor3 = GameMode.BEAST_COLOR,
+            BorderSizePixel = 0, ZIndex = 72,
+        }, h)
+        addCorner(dot, 5)
+        local title = create("TextLabel", {
+            Position = UDim2.fromOffset(36, 7), Size = UDim2.fromOffset(120, 18),
+            BackgroundTransparency = 1, Text = "SEA BEAST", TextSize = 14,
+            TextColor3 = Theme.Text, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTransparency = 1, ZIndex = 72,
+        }, h)
+        local sub = create("TextLabel", {
+            Position = UDim2.fromOffset(36, 25), Size = UDim2.fromOffset(120, 14),
+            BackgroundTransparency = 1, Text = "", TextSize = 11,
+            TextColor3 = Theme.TextDim, TextXAlignment = Enum.TextXAlignment.Left,
+            TextTransparency = 1, ZIndex = 72,
+        }, h)
+        local distL = create("TextLabel", {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -52, 0.5, 0),
+            Size = UDim2.fromOffset(78, 24), BackgroundTransparency = 1, Text = "",
+            TextSize = 18, TextColor3 = GameMode.BEAST_COLOR,
+            TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 1, ZIndex = 72,
+        }, h)
+        local arrow = create("TextLabel", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -24, 0.5, 0),
+            Size = UDim2.fromOffset(26, 26), BackgroundTransparency = 1, Text = "▲",
+            TextSize = 20, TextColor3 = Theme.Text, TextTransparency = 1, ZIndex = 72,
+        }, h)
+        for _, o in ipairs({ title, sub, distL, arrow }) do
+            o:SetAttribute("NoTheme", true); o:SetAttribute("NoBoost", true)
+        end
+        GameMode.beastHud = h
+        GameMode.beastHudUI = { dot = dot, sub = sub, dist = distL, arrow = arrow }
+        -- slide down and fade in
+        local info = TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        TweenService:Create(h, info, { Position = UDim2.new(0.5, 0, 0, 64), BackgroundTransparency = 0.08 }):Play()
+        TweenService:Create(stroke, info, { Transparency = 0.45 }):Play()
+        for _, o in ipairs({ title, sub, distL, arrow }) do
+            TweenService:Create(o, info, { TextTransparency = 0 }):Play()
+        end
+    end
+
+    local ui = GameMode.beastHudUI
+    local p = nearest.part.Position
+    ui.dist.Text = math.floor(nearestD) .. " studs"
+    ui.sub.Text = count > 1 and (count .. " nearby") or "tracking"
+    ui.dot.BackgroundTransparency = 0.15 + 0.5 * (math.sin(now * 4.5) + 1) / 2
+    -- arrow: angle between where the camera looks and where the beast is (flat)
+    local cam = workspace.CurrentCamera
+    if cam and hrp then
+        local look = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+        local to = Vector3.new(p.X - hrp.Position.X, 0, p.Z - hrp.Position.Z)
+        if look.Magnitude > 0.01 and to.Magnitude > 0.01 then
+            look, to = look.Unit, to.Unit
+            local ang = math.deg(math.atan2(look.X * to.Z - look.Z * to.X, look.X * to.X + look.Z * to.Z))
+            ui.arrow.Rotation = -ang
+        end
+    end
+end
+
+-- ---------- Walk on water ----------
+-- A hidden solid pad is kept under your feet at the water surface, so you walk on the
+-- sea like ground. The surface is found with a ray straight down: it counts as water if
+-- it hits terrain water, a Water material, or a part with "water" in its name (Blox
+-- Fruits' sea is such a part). Nothing is changed on the water itself, and the pad
+-- exists only on your screen's physics.
+GameMode.waterPad = nil
+GameMode.waterPlane = nil   -- { part, size, cc, pos } of the sea part, so it can be put back
+GameMode.waterPlaneAt = 0
+GameMode.waterParams = RaycastParams.new()
+GameMode.waterParams.FilterType = Enum.RaycastFilterType.Exclude
+GameMode.waterParams.IgnoreWater = false
+
+-- Blox Fruits keeps its sea as one huge part "WaterBase-Plane" inside workspace.Map.
+-- Making that part thick (down to just below the surface) turns the sea into floor.
+function GameMode.waterFindPlane()
+    local map = workspace:FindFirstChild("Map")
+    if not map then return nil end
+    local p = map:FindFirstChild("WaterBase-Plane")
+    if p and p:IsA("BasePart") then return p end
+    for _, c in ipairs(map:GetChildren()) do
+        if c:IsA("BasePart") and string.find(string.lower(c.Name), "waterbase", 1, true) then return c end
+    end
+    return nil
+end
+
+function GameMode.waterPlaneRestore()
+    local d = GameMode.waterPlane
+    GameMode.waterPlane = nil
+    if d and d.part and d.part.Parent then
+        pcall(function()
+            d.part.Size = d.size
+            d.part.CFrame = d.cf
+            d.part.CanCollide = d.cc
+        end)
+    end
+end
+
+function GameMode.waterPlaneApply()
+    if GameMode.waterPlane and GameMode.waterPlane.part.Parent then return true end
+    GameMode.waterPlane = nil
+    local p = GameMode.waterFindPlane()
+    if not p then return false end
+    local d = { part = p, size = p.Size, cf = p.CFrame, cc = p.CanCollide }
+    GameMode.waterPlane = d
+    pcall(function()
+        -- keep the TOP of the part where it was, make it 112 studs thick downward
+        local topY = p.Position.Y + d.size.Y / 2
+        p.Size = Vector3.new(d.size.X, 112, d.size.Z)
+        p.CFrame = CFrame.new(p.Position.X, topY - 56, p.Position.Z) * (d.cf - d.cf.Position)
+        p.CanCollide = true
+    end)
+    return true
+end
+
+function GameMode.waterRestore()
+    GameMode.waterPlaneRestore()
+    if GameMode.waterPad then
+        pcall(function() GameMode.waterPad:Destroy() end)
+        GameMode.waterPad = nil
+    end
+end
+
+function GameMode.waterStep(dt)
+    if not Cfg.waterWalk then return end
+    local char, hum, hrp = getCharacterParts()
+    if not (char and hum and hrp) or hum.Health <= 0 or hum.SeatPart then
+        GameMode.waterRestore()   -- boats float on the normal sea, so put it back while you drive
+        return
+    end
+    -- Blox Fruits sea part (re-checked every 2s in case the map reloaded)
+    local now = os.clock()
+    if not GameMode.waterPlane and now - GameMode.waterPlaneAt > 2 then
+        GameMode.waterPlaneAt = now
+        GameMode.waterPlaneApply()
+    end
+    local pad = GameMode.waterPad
+    if not (pad and pad.Parent) then
+        pad = Instance.new("Part")
+        pad.Name = "EkantoWaterPad"
+        pad.Anchored = true
+        pad.CanCollide = true
+        pad.CanQuery = false
+        pad.CanTouch = false
+        pad.Transparency = 1
+        pad.Size = Vector3.new(40, 3, 40)
+        pad.Parent = workspace
+        GameMode.waterPad = pad
+    end
+    GameMode.waterParams.FilterDescendantsInstances = { char, pad }
+
+    local pos = hrp.Position
+    local hit = workspace:Raycast(pos + Vector3.new(0, 12, 0), Vector3.new(0, -60, 0), GameMode.waterParams)
+    local isWater = false
+    if hit and hit.Instance then
+        local inst = hit.Instance
+        isWater = hit.Material == Enum.Material.Water
+            or (inst:IsA("BasePart") and (inst.Material == Enum.Material.Water
+                or string.find(string.lower(inst.Name), "water", 1, true) ~= nil))
+    end
+    -- only act while you are at or just above the surface (not when swimming deep)
+    if isWater and pos.Y > hit.Position.Y - 3.5 then
+        pad.CFrame = CFrame.new(pos.X, hit.Position.Y - 1.5, pos.Z)
+        -- standing on the pad but the humanoid still thinks it is swimming: make it walk
+        if hum:GetState() == Enum.HumanoidStateType.Swimming and pos.Y > hit.Position.Y + 1 then
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+        end
+    else
+        pad.CFrame = CFrame.new(pos.X, -5000, pos.Z)   -- parked far away, out of the way
     end
 end
 
@@ -3578,12 +4140,29 @@ local Env = { fog = nil, bright = nil, far = nil, viewHandle = nil, time = nil, 
 
 local function getAtmosphere() return Lighting:FindFirstChildOfClass("Atmosphere") end
 
+-- Danger Level 6 / Deep Sea darkness in Blox Fruits isn't only plain fog: games in general
+-- (and this one, as far as what's visible from the client) can also darken the screen with
+-- an Atmosphere's Color/Decay/Glare, with a ColorCorrectionEffect, or with more than one
+-- Atmosphere if the event spawns its own. This sweeps everything currently under Lighting,
+-- not just the first Atmosphere, so a second one added for the event is caught too. I don't
+-- have confirmation of which of these this build's Deep Sea actually uses, nuu~ if it is still
+-- dark after this, open Explorer during the event and tell me what's inside Lighting so I can
+-- target the real one.
 local function assertFog()
     pcall(function()
         Lighting.FogStart = 1e8
         Lighting.FogEnd = 1e9
-        local atmo = getAtmosphere()
-        if atmo then atmo.Density = 0; atmo.Haze = 0 end
+        for _, inst in ipairs(Lighting:GetChildren()) do
+            if inst:IsA("Atmosphere") then
+                pcall(function()
+                    inst.Density = 0
+                    inst.Haze = 0
+                    inst.Glare = 0
+                    inst.Color = Color3.new(1, 1, 1)
+                    inst.Decay = Color3.new(1, 1, 1)
+                end)
+            end
+        end
     end)
 end
 
@@ -3592,6 +4171,19 @@ local function assertBright()
         Lighting.Ambient = Color3.new(1, 1, 1)
         Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
         Lighting.Brightness = 3
+        Lighting.EnvironmentDiffuseScale = 1
+        Lighting.EnvironmentSpecularScale = 1
+        if (Cfg.timeOfDay or 0) <= 0 then Lighting.ClockTime = 14 end
+        for _, inst in ipairs(Lighting:GetChildren()) do
+            if inst:IsA("ColorCorrectionEffect") then
+                pcall(function()
+                    inst.Contrast = 0
+                    inst.Saturation = 0
+                    inst.Brightness = 0
+                    inst.TintColor = Color3.new(1, 1, 1)
+                end)
+            end
+        end
     end)
 end
 
@@ -3730,10 +4322,20 @@ end
 function Env.startLoop()
     Loop.register("Environment", function()
         if (Cfg.viewDist or 0) > 0 and not Cfg.noFog then Env.assertView() end
-        if Cfg.noFog then assertFog() end
-        if Cfg.fullBright then assertBright() end
         if (Cfg.timeOfDay or 0) > 0 then Lighting.ClockTime = Cfg.timeOfDay end
     end, { interval = 0.5, keep = true })
+
+    -- No Fog and Full Bright get their own every-frame pass instead of the 0.5 s one above.
+    -- A scripted event like Deep Sea / Danger Level 6 can darken Lighting on its own every
+    -- frame, and half a second was enough for it to win in between our checks, which is the
+    -- flicker-back-to-black you saw. This exits in one cheap boolean check on every other
+    -- frame, so it costs nothing while both are off.
+    if not Env.fastConn then
+        Env.fastConn = RunService.Heartbeat:Connect(function()
+            if Cfg.noFog then assertFog() end
+            if Cfg.fullBright then assertBright() end
+        end)
+    end
 end
 
 -- ---------- 6h-b. Performance caps ----------
@@ -4025,6 +4627,228 @@ end
 
 function Features.mm2Notify(on) Cfg.mm2Notify = on end
 
+-- ---------- Danger Guard: keep away from a murderer / sheriff that could auto-kill ----------
+GameMode.dangerAt = 0
+GameMode.dangerDone = {}
+GameMode.dangerOutAt = 0
+GameMode.mapBAt = 0
+function GameMode.dangerFarSpot(myPos, threats, fixedDist)
+    local best, bestScore = nil, -1
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { LocalPlayer.Character }
+    pcall(function() params.RespectCanCollide = true end)
+    local away = Vector3.zero
+    for _, tp in ipairs(threats) do
+        local d = Vector3.new(myPos.X - tp.X, 0, myPos.Z - tp.Z)
+        if d.Magnitude > 0.1 then away = away + d.Unit end
+    end
+    if away.Magnitude < 0.1 then away = Vector3.new(1, 0, 0) end
+    away = away.Unit
+    local dist = fixedDist or math.max(90, (Cfg.dangerRadius or 45) * 2.4)
+    for k = 0, 11 do
+        local ang = math.rad(k * 30)
+        local dir = CFrame.Angles(0, ang, 0):VectorToWorldSpace(away)
+        local pos = myPos + dir * dist
+        local hit = workspace:Raycast(Vector3.new(pos.X, myPos.Y + 4, pos.Z), Vector3.new(0, -14, 0), params)
+        local free = false
+        if hit and hit.Instance and math.abs(hit.Position.Y - (myPos.Y - 3)) < 7 then
+            -- no wall / barrier between here and there
+            local mid = Vector3.new(myPos.X, myPos.Y, myPos.Z)
+            local dest = hit.Position + Vector3.new(0, 3, 0)
+            local wall = workspace:Raycast(mid, dest - mid, params)
+            local wall2 = workspace:Raycast(mid - Vector3.new(0, 2, 0), (dest - Vector3.new(0, 2, 0)) - (mid - Vector3.new(0, 2, 0)), params)
+            -- the body must fit: nothing solid inside a 4 x 5 x 4 box standing on that spot
+            local op = OverlapParams.new()
+            op.FilterType = Enum.RaycastFilterType.Exclude
+            local ex = {}
+            for _, p in ipairs(Players:GetPlayers()) do if p.Character then ex[#ex + 1] = p.Character end end
+            op.FilterDescendantsInstances = ex
+            local blocked = workspace:GetPartBoundsInBox(CFrame.new(hit.Position + Vector3.new(0, 3.2, 0)),
+                Vector3.new(5, 4.6, 5), op)
+            for _, bp in ipairs(blocked) do
+                if bp.CanCollide then free = false; blocked = nil; break end
+            end
+            if blocked and not wall and not wall2 then free = true end
+        end
+        if free then
+            local minD = math.huge
+            for _, tp in ipairs(threats) do
+                minD = math.min(minD, (hit.Position - tp).Magnitude)
+            end
+            if minD > bestScore then bestScore = minD; best = hit.Position end
+        end
+    end
+    return best
+end
+
+-- map size, measured from the parts of the map (cached, re-measured every 30 s)
+function GameMode.mapBounds()
+    local now = os.clock()
+    if GameMode.mapB and now - GameMode.mapBAt < 30 then return GameMode.mapB end
+    local minX, maxX, minZ, maxZ, maxY = math.huge, -math.huge, math.huge, -math.huge, -math.huge
+    local floorY = workspace.FallenPartsDestroyHeight + 50
+    local chars = {}
+    for _, p in ipairs(Players:GetPlayers()) do if p.Character then chars[p.Character] = true end end
+    local root = workspace:FindFirstChild("Map") or workspace
+    local n = 0
+    for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("BasePart") and d.CanCollide and d.Position.Y > floorY then
+            local m = d:FindFirstAncestorOfClass("Model")
+            local top = m
+            while m do top = m; m = m.Parent and m.Parent:FindFirstAncestorOfClass("Model") end
+            if not (top and chars[top]) then
+                local pz = d.Position
+                if pz.X < minX then minX = pz.X end
+                if pz.X > maxX then maxX = pz.X end
+                if pz.Z < minZ then minZ = pz.Z end
+                if pz.Z > maxZ then maxZ = pz.Z end
+                if pz.Y > maxY then maxY = pz.Y end
+            end
+            n = n + 1
+            if n % 2000 == 0 then task.wait() end
+        end
+    end
+    if minX == math.huge then GameMode.mapB = nil; GameMode.mapBAt = now; return nil end
+    GameMode.mapB = { minX = minX, maxX = maxX, minZ = minZ, maxZ = maxZ, maxY = maxY,
+        size = math.max(maxX - minX, maxZ - minZ) }
+    GameMode.mapBAt = now
+    return GameMode.mapB
+end
+
+function GameMode.dangerOutside(b, from, threats)
+    -- a point outside the map edge, on the side opposite the threats, on a small invisible pad
+    local cx, cz = (b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2
+    local away = Vector3.zero
+    for _, tp in ipairs(threats) do
+        away = away + Vector3.new(from.X - tp.X, 0, from.Z - tp.Z)
+    end
+    local dir = away.Magnitude > 0.1 and away.Unit or Vector3.new(1, 0, 0)
+    local half = math.max(b.maxX - b.minX, b.maxZ - b.minZ) / 2
+    local pos = Vector3.new(cx, 0, cz) + dir * (half + 150)
+    local y = math.max(b.maxY, from.Y) + 40
+    local pad = GameMode.dangerPad
+    if not pad or not pad.Parent then
+        pad = Instance.new("Part")
+        pad.Name = "EkantoSafePad"
+        pad.Anchored = true; pad.CanCollide = true; pad.CanQuery = false; pad.CanTouch = false
+        pad.Size = Vector3.new(30, 2, 30); pad.Transparency = 1
+        pad.Parent = workspace
+        GameMode.dangerPad = pad
+    end
+    pad.CFrame = CFrame.new(pos.X, y, pos.Z)
+    return Vector3.new(pos.X, y + 4, pos.Z)
+end
+
+function GameMode.dangerStep()
+    if not Cfg.dangerGuard then return end
+    local char, hum, hrp = getCharacterParts()
+    if not hrp or not hum or hum.Health <= 0 then return end
+    -- you are armed yourself: nothing to hide from
+    local mine = GameMode.roleOf(LocalPlayer, char)
+    if mine == "murderer" or mine == "sheriff" then return end
+    local radius = Cfg.dangerRadius or 45
+    local threats, names, fresh = {}, {}, {}
+    GameMode.dangerDone = GameMode.dangerDone or {}
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            local c = plr.Character
+            local r = GameMode.roleOf(plr, c)
+            local ph = c:FindFirstChild("HumanoidRootPart")
+            local ch = c:FindFirstChildOfClass("Humanoid")
+            if (r == "murderer" or r == "sheriff") and ph and ch and ch.Health > 0 then
+                local dd = (ph.Position - hrp.Position).Magnitude
+                if dd > radius * 1.3 then GameMode.dangerDone[plr] = nil end
+                if dd <= radius and not GameMode.dangerDone[plr] then
+                    fresh[#fresh + 1] = plr
+                    threats[#threats + 1] = ph.Position
+                    names[#names + 1] = plr.DisplayName .. " (" .. (r == "murderer" and "Murderer" or "Sheriff") .. ")"
+                end
+            end
+        end
+    end
+    local now = os.clock()
+    -- hiding outside the map: come back once every threat is far from the spot we left
+    if GameMode.dangerHome then
+        local clear = true
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer and plr.Character then
+                local r = GameMode.roleOf(plr, plr.Character)
+                local ph = plr.Character:FindFirstChild("HumanoidRootPart")
+                if (r == "murderer" or r == "sheriff") and ph
+                    and (ph.Position - GameMode.dangerHome.Position).Magnitude < radius * 1.6 then
+                    clear = false
+                end
+            end
+        end
+        if clear and now - GameMode.dangerOutAt > 3 then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.CFrame = GameMode.dangerHome + Vector3.new(0, 3, 0)
+            GameMode.dangerHome = nil
+            Toast.show("Danger Guard: back, it is clear", Theme.Accent2, 2)
+        end
+        return
+    end
+    if #threats == 0 then return end
+    GameMode.dangerAt = now
+    for _, fp in ipairs(fresh) do GameMode.dangerDone[fp] = true end
+    local spot = GameMode.dangerFarSpot(hrp.Position, threats, 15 + math.random() * 7)
+    if not spot then spot = GameMode.dangerFarSpot(hrp.Position, threats, 9) end
+    if spot then
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.CFrame = CFrame.new(spot + Vector3.new(0, 4, 0))
+        Toast.show("Danger Guard: dodged " .. names[1], Theme.Off, 2)
+    else
+        Toast.show("Danger Guard: " .. names[1] .. " is close", Theme.Off, 2)
+    end
+end
+
+function Features.dangerGuard(on)
+    Cfg.dangerGuard = on; GameMode.dangerAt = 0; GameMode.dangerDone = {}
+    if not on then
+        local _, _, h = getCharacterParts()
+        if GameMode.dangerHome and h then h.CFrame = GameMode.dangerHome + Vector3.new(0, 3, 0) end
+        GameMode.dangerHome = nil
+        if GameMode.dangerPad then pcall(function() GameMode.dangerPad:Destroy() end); GameMode.dangerPad = nil end
+    end
+end
+
+function Features.autoChest(on)
+    Cfg.autoChest = on
+    GameMode.chestSkip = {}
+    GameMode.chestTries = {}
+    GameMode.chestEmptyToast = false
+    GameMode.chestScanAt = 0
+    GameMode.chestLastT = os.clock()
+    if not on then
+        GameMode.chestStop()
+    else
+        -- say right away what was found, so it is clear whether chests were detected
+        GameMode.chests = GameMode.chestScan()
+        GameMode.chestScanAt = os.clock()
+        local n = #GameMode.chests
+        Toast.show(n > 0 and ("Auto Chest: " .. n .. " chest(s) found on the map")
+            or "Auto Chest: no chest parts found on this map", n > 0 and Theme.Accent2 or Theme.Off, 3)
+    end
+end
+
+function Features.seaBeast(on)
+    Cfg.seaBeast = on
+    if not on then GameMode.beastClear() end
+end
+
+function Features.waterWalk(on)
+    Cfg.waterWalk = on
+    if on then
+        local found = GameMode.waterFindPlane() ~= nil
+        Toast.show(found and "Walk On Water: sea part found, using it"
+            or "Walk On Water: no Blox Fruits sea part, using the surface pad only",
+            found and Theme.Accent2 or Theme.Off, 3)
+    else
+        GameMode.waterRestore()
+    end
+end
+
 function Features.mm2Coins(on)
     Cfg.mm2Coins = on
     if on then GameMode.scanCoins(true) else GameMode.coins = {} end
@@ -4118,10 +4942,15 @@ local function registerGameplayLoops()
         if hum then Invis.step(hum) end
     end, { feature = "invisible" })
     Loop.register("Anti-Fling", antiFlingStep, { feature = "antiFling" })
+    Loop.register("Danger Guard", GameMode.dangerStep, { feature = "dangerGuard" })
     Loop.register("Jump", jumpStep, { keep = true })
     Loop.register("Auto Clicker", autoClickStep, { feature = "autoClick" })
     Loop.register("Game Mode Roles", GameMode.refresh, { interval = 0.15, keep = true })
     Loop.register("Coin Farmer", GameMode.coinStep, { keep = true, interval = 0.05 })
+    Loop.register("Boat Speed", GameMode.boatStep, { keep = true, interval = 0.1 })
+    Loop.register("Walk On Water", GameMode.waterStep, { keep = true, interval = 0.03 })
+    Loop.register("Auto Chest", GameMode.chestStep, { keep = true, interval = 0.02 })
+    Loop.register("Sea Beast Tracker", GameMode.beastStep, { keep = true, interval = 0.05 })
     Loop.register("Gun Drop Radar", GameMode.gunStep, { keep = true })
 end
 
@@ -4164,6 +4993,7 @@ local function fullCleanup()
     pcall(ESP.disable)
     pcall(Noclip.stop)
     pcall(AntiAFK.stop)
+    if Env.fastConn then pcall(function() Env.fastConn:Disconnect() end); Env.fastConn = nil end
     pcall(Aim.stop)
     pcall(function()
         if Runtime.infJumpConn then Runtime.infJumpConn:Disconnect(); Runtime.infJumpConn = nil end
@@ -4200,13 +5030,152 @@ local function staggerIn(holder)
     for i, card in ipairs(items) do
         local s = card:FindFirstChildOfClass("UIScale")
         if not s then s = create("UIScale", { Scale = 1 }, card) end
-        s.Scale = 0.965
+        s.Scale = 0.94
         task.delay((i - 1) * 0.03, function()
             if card.Parent then
                 TweenService:Create(s, SPRING_INFO, { Scale = 1 }):Play()
             end
         end)
     end
+end
+
+-- ---------- iOS-style scrolling ----------
+-- Adds to any ScrollingFrame (touch scrolling stays native, with its own rubber band):
+--   * mouse wheel glides with momentum instead of jumping in steps
+--   * the scroll bar only shows while you scroll and fades out after
+--   * soft fade masks at the top / bottom edge when there is more content
+-- Put on UI (not a new local) to stay clear of the 200-locals limit.
+function UI.attachScroll(frame)
+    local host = frame.Parent
+    if not host then return end
+
+    -- edge masks ------------------------------------------------------------
+    local function makeMask(top)
+        local p, sz = frame.Position, frame.Size
+        local m = create("Frame", {
+            AnchorPoint = Vector2.new(0, top and 0 or 1),
+            Position = top and p or UDim2.new(p.X.Scale, p.X.Offset, p.Y.Scale + sz.Y.Scale, p.Y.Offset + sz.Y.Offset),
+            Size = UDim2.new(sz.X.Scale, sz.X.Offset, 0, 20),
+            BackgroundColor3 = Theme.Bg, BackgroundTransparency = 1,
+            BorderSizePixel = 0, Active = false, ZIndex = 5, Visible = frame.Visible,
+        }, host)
+        create("UIGradient", {
+            Rotation = 90,
+            Transparency = top
+                and NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
+                or NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.1) }),
+        }, m)
+        return m
+    end
+    local topMask, botMask = makeMask(true), makeMask(false)
+    local topOn, botOn = false, false
+    local fadeInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local function updateMasks()
+        local y = frame.CanvasPosition.Y
+        local hi = frame.AbsoluteCanvasSize.Y - frame.AbsoluteWindowSize.Y
+        local wantTop, wantBot = y > 3, y < hi - 3
+        if wantTop ~= topOn then
+            topOn = wantTop
+            TweenService:Create(topMask, fadeInfo, { BackgroundTransparency = topOn and 0 or 1 }):Play()
+        end
+        if wantBot ~= botOn then
+            botOn = wantBot
+            TweenService:Create(botMask, fadeInfo, { BackgroundTransparency = botOn and 0 or 1 }):Play()
+        end
+    end
+    track(frame:GetPropertyChangedSignal("Visible"):Connect(function()
+        topMask.Visible, botMask.Visible = frame.Visible, frame.Visible
+    end))
+    track(frame:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(updateMasks))
+    track(frame:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(updateMasks))
+
+    -- auto-hiding scroll bar ---------------------------------------------------
+    frame.ScrollBarImageTransparency = 1
+    local barToken = 0
+    local function showBar()
+        barToken += 1
+        local mine = barToken
+        TweenService:Create(frame, TweenInfo.new(0.12), { ScrollBarImageTransparency = 0.3 }):Play()
+        task.delay(0.9, function()
+            if mine == barToken and frame.Parent then
+                TweenService:Create(frame, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                    { ScrollBarImageTransparency = 1 }):Play()
+            end
+        end)
+    end
+
+    -- momentum mouse wheel -----------------------------------------------------
+    local stable = frame.CanvasPosition.Y   -- last position that was not a native wheel step
+    local ourLast = nil                      -- last value this module wrote
+    local hist = { prev = stable, t = -1 }
+    local lastWheel = -1
+    local vel = 0
+    local glide = nil
+
+    local function setPos(y)
+        ourLast = y
+        frame.CanvasPosition = Vector2.new(0, y)
+    end
+    local function maxY()
+        return math.max(0, frame.AbsoluteCanvasSize.Y - frame.AbsoluteWindowSize.Y)
+    end
+    local function stopGlide()
+        vel = 0
+        if glide then glide:Disconnect(); glide = nil end
+    end
+
+    track(frame:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+        updateMasks()
+        showBar()
+        local y = frame.CanvasPosition.Y
+        if ourLast and math.abs(y - ourLast) < 0.5 then return end
+        local now = os.clock()
+        if now - lastWheel < 0.03 then
+            -- the engine's own wheel step arrived after the wheel event: undo it
+            setPos(stable)
+            return
+        end
+        hist.prev, hist.t = stable, now
+        stable = y
+    end))
+
+    local function startGlide()
+        if glide then return end
+        glide = RunService.Heartbeat:Connect(function(dt)
+            if not (frame.Parent and frame.Visible) then stopGlide() return end
+            local now = os.clock()
+            if ourLast and math.abs(frame.CanvasPosition.Y - ourLast) > 3 and now - lastWheel > 0.15 then
+                stopGlide()   -- a finger or the scroll bar took over
+                return
+            end
+            stable += vel * dt
+            vel *= math.exp(-dt * 6)
+            local hi = maxY()
+            if stable < 0 then stable, vel = 0, 0 elseif stable > hi then stable, vel = hi, 0 end
+            setPos(stable)
+            if math.abs(vel) < 5 then stopGlide() end
+        end)
+    end
+
+    track(UserInputService.InputChanged:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+        if not (frame.Parent and frame.Visible) then return end
+        local m = UserInputService:GetMouseLocation()
+        local p, sz = frame.AbsolutePosition, frame.AbsoluteSize
+        if m.X < p.X or m.X > p.X + sz.X or m.Y < p.Y or m.Y > p.Y + sz.Y then return end
+        local now = os.clock()
+        lastWheel = now
+        if hist.t > 0 and now - hist.t < 0.03 then
+            -- the engine's own wheel step came first: undo it
+            stable = hist.prev
+            hist.t = -1
+        end
+        setPos(stable)
+        vel = math.clamp(vel - input.Position.Z * 760, -3200, 3200)
+        startGlide()
+    end))
+
+    updateMasks()
 end
 
 function Toast.init(gui)
@@ -4784,10 +5753,12 @@ local function applyConfigToUI()
     slider("autoClickCps", Cfg.autoClickCps)
     slider("espDistance", Cfg.espDistance)
     slider("jumpPower", Cfg.jumpPower)
-    slider("timeOfDay", Cfg.timeOfDay)
     slider("camFov", Cfg.camFov)
     slider("gravity", Cfg.gravity)
-    for _, key in ipairs({ "renderLevel", "fpsCap", "animCap", "viewDist", "microStep", "flySpoof",
+    slider("boatSpeed", Cfg.boatSpeed)
+    slider("chestSpeed", Cfg.chestSpeed)
+    slider("dangerRadius", Cfg.dangerRadius)
+    for _, key in ipairs({ "microStep", "flySpoof",
         "aimFov", "aimSmooth", "aimRange", "speedBrake" }) do
         slider(key, Cfg[key])
     end
@@ -5184,6 +6155,7 @@ local function buildMain()
             end)
         end))
 
+        UI.attachScroll(frame)
         local page = { frame = frame, order = 0 }
         tabs[name] = { button = item, item = item, hl = hl, bar = bar, label = label, page = page, index = tabOrder }
         table.insert(tabNames, name)
@@ -5633,6 +6605,19 @@ local function buildMain()
 
     createSection(gamePage, "Coins")
     createToggle(gamePage, {
+        key = "dangerGuard", name = "Danger Guard (Anti Auto-Kill)",
+        desc = "Steps a bit away when a murderer or sheriff comes close",
+        tip = "Hackers who turn murderer or sheriff can kill everyone around them. While this is on, as soon as a murderer or sheriff gets inside the radius below you are moved about 15 - 22 studs away to open ground (never inside a wall or object) and get a warning. It is paused while you hold a knife or gun yourself.",
+        accent = Theme.Off,
+        callback = featureCallback("Danger Guard", Features.dangerGuard),
+    })
+    createSlider(gamePage, {
+        key = "dangerRadius", name = "Danger Guard Radius", desc = "Distance that triggers the escape • 20 - 100",
+        tip = "A bigger number makes you run earlier, a smaller number lets them come closer first.",
+        min = 20, max = 100, value = Cfg.dangerRadius, accent = Theme.Off,
+        onChange = function(v) Cfg.dangerRadius = v; scheduleSave() end,
+    })
+    createToggle(gamePage, {
         key = "mm2Coins", name = "Coin Farmer (Auto Pull)",
         desc = "Drags nearby coins into you and collects them",
         tip = "Scans the map for coin parts, pulls them toward you at high speed and snaps them onto your body so the touch collect fires.",
@@ -5645,6 +6630,45 @@ local function buildMain()
             Toast.show(n .. " coin(s) tracked", Theme.Accent2, 2)
         end)
 
+    createSection(gamePage, "Blox Fruits")
+    createToggle(gamePage, {
+        key = "autoChest", name = "Auto Chest",
+        desc = "Jumps to the nearest chest, then the next, across the whole map",
+        tip = "Finds every chest on the map, jumps to the nearest one and touches it, then the next closest, so it ends up crossing the whole map. Turn it off to stop.",
+        accent = Theme.Accent,
+        callback = featureCallback("Auto Chest", Features.autoChest),
+    })
+    createSlider(gamePage, {
+        key = "chestSpeed", name = "Auto Chest Speed", desc = "How fast it moves to the next chest • 1 - 10",
+        tip = "1 waits a while between chests, 10 jumps to the next one almost at once. Higher is faster but looks more suspicious.",
+        min = 1, max = 10, value = Cfg.chestSpeed, accent = Theme.Accent2,
+        onChange = function(v) Cfg.chestSpeed = v; scheduleSave() end,
+    })
+    createToggle(gamePage, {
+        key = "seaBeast", name = "Sea Beast Tracker",
+        desc = "Marks every sea beast and shows where it is",
+        tip = "Every sea beast gets a glowing marker with its distance that shows through walls, the nearest one is listed at the top of the screen with its X / Y / Z, and you get a notification when a new one spawns.",
+        accent = Theme.Accent2,
+        callback = featureCallback("Sea Beast Tracker", Features.seaBeast),
+    })
+    createToggle(gamePage, {
+        key = "waterWalk", name = "Walk On Water",
+        desc = "The sea turns solid, you walk on it like ground",
+        tip = "Keeps an invisible solid pad under your feet at the water surface so you do not sink. Works for the sea part used by Blox Fruits and for normal terrain water. Turn it off and you swim again.",
+        accent = Theme.Accent,
+        callback = featureCallback("Walk On Water", Features.waterWalk),
+    })
+    createSlider(gamePage, {
+        key = "boatSpeed", name = "Boat Speed", desc = "0 / 1 = game default • 2 - 3 times faster",
+        tip = "While you are driving a boat, its top speed and engine force are multiplied by this number. Your boat goes back to normal when you get off, or set this to 0.",
+        min = 0, max = 3, value = Cfg.boatSpeed, accent = Theme.Accent2,
+        onChange = function(v)
+            Cfg.boatSpeed = v
+            if v <= 1 then GameMode.boatRestore() end
+            scheduleSave()
+        end,
+    })
+
     -- ---------- Performance ----------
     createToggle(perfPage, {
         key = "optimizer", name = "Graphics & Animation Optimizer",
@@ -5655,60 +6679,20 @@ local function buildMain()
     })
     createToggle(perfPage, {
         key = "noFog", name = "Remove Fog",
-        desc = "Pushes fog out to infinity",
-        tip = "FogStart/FogEnd huge, Atmosphere density and haze zeroed. Originals restored when off.",
+        desc = "Pushes fog out to infinity • re-asserted every frame",
+        tip = "FogStart/FogEnd huge, every Atmosphere under Lighting zeroed (density, haze, glare, color, decay), re-applied every frame instead of every half second so a scripted darkness event like Danger Level 6 / Deep Sea can't win in between checks. Originals restored when off.",
         accent = Theme.Accent,
         callback = featureCallback("Remove Fog", Features.noFog),
     })
     createToggle(perfPage, {
         key = "fullBright", name = "Full Bright Mode",
-        desc = "Pure white ambient light",
-        tip = "Forces Ambient/OutdoorAmbient to white and raises brightness.",
+        desc = "Pure white ambient light • re-asserted every frame",
+        tip = "Forces Ambient/OutdoorAmbient to white, raises brightness, sets a daytime ClockTime (unless you've set Time of Day yourself), and neutralizes any ColorCorrectionEffect under Lighting. Re-applied every frame for the same reason as Remove Fog above. Good for Sea Beast hunting at Danger Level 6, where the screen can otherwise go mostly black.",
         accent = Theme.Accent2,
         callback = featureCallback("Full Bright", Features.fullBright),
     })
     Perf.notify = function(msg) Toast.show(msg, Theme.Red, 3) end
-    createSlider(perfPage, {
-        key = "renderLevel", name = "Render Quality Level", desc = "0 = game setting • higher draws farther",
-        tip = "Roblox hides far and small objects at low quality levels, so a high level lets you see farther.",
-        min = 0, max = 10, value = Cfg.renderLevel, accent = Theme.Accent,
-        onChange = function(v) Cfg.renderLevel = v; Perf.applyQuality(); scheduleSave() end,
-    })
-    createSlider(perfPage, {
-        key = "fpsCap", name = "FPS Cap", desc = "Limit frame rate • 0 = leave as is • 20 - 240",
-        tip = "Uses your executor's setfpscap. A lower cap saves GPU, heat and battery.",
-        min = 0, max = 240, value = Cfg.fpsCap, accent = Theme.Accent2,
-        onChange = function(v) Cfg.fpsCap = v; Perf.applyFpsCap(); scheduleSave() end,
-    })
-    createSlider(perfPage, {
-        key = "animCap", name = "Animation Distance Cap", desc = "Freeze far characters' animations • 0 = off",
-        tip = "Characters farther than this many studs stop animating on your screen only.",
-        min = 0, max = 500, value = Cfg.animCap, accent = Theme.Accent,
-        onChange = function(v) Cfg.animCap = v; Perf.applyAnim(); scheduleSave() end,
-    })
-    createSlider(perfPage, {
-        key = "viewDist", name = "View Distance", desc = "Fog / detail range in studs • 0 = game default",
-        tip = "Pushes fog out to this distance, thins the atmosphere and keeps mesh detail high far away.",
-        min = 0, max = 5000, value = Cfg.viewDist, accent = Theme.Accent2,
-        onChange = function(v) Cfg.viewDist = v; Env.setView(v); scheduleSave() end,
-    })
-    pcall(function()
-        local streaming = workspace.StreamingEnabled
-        if streaming then
-            createInfo(perfPage, "This game uses world streaming (target radius about "
-                .. math.floor(workspace.StreamingTargetRadius) .. " studs).", Theme.Off)
-        else
-            createInfo(perfPage, "This game does not stream the world, so View Distance and Remove Fog fully control how far you can see.", Theme.Off)
-        end
-    end)
-
     createSection(perfPage, "World")
-    createSlider(perfPage, {
-        key = "timeOfDay", name = "Time Of Day", desc = "0 = game default • 1 - 24 hours",
-        tip = "Sets the lighting clock. Great for making night maps bright.",
-        min = 0, max = 24, value = Cfg.timeOfDay, accent = Theme.Accent,
-        onChange = function(v) Cfg.timeOfDay = v; Env.setTime(v); scheduleSave() end,
-    })
     createSlider(perfPage, {
         key = "camFov", name = "Camera FOV", desc = "0 = game default • 70 - 130",
         tip = "Wider field of view sees more around you.",
@@ -5721,33 +6705,6 @@ local function buildMain()
         min = 0, max = 400, value = Cfg.gravity, accent = Theme.Accent,
         onChange = function(v) Cfg.gravity = v; Env.setGravity(v); scheduleSave() end,
     })
-
-    createToggle(perfPage, {
-        key = "liteUI", name = "Lite Panel Mode", desc = "Stops the panel's animated borders",
-        tip = "The neon borders re-draw every frame. Lite mode freezes them.",
-        accent = Theme.Accent,
-        callback = function(on)
-            Cfg.liteUI = on and true or false
-            if Cfg.liteUI then
-                for _, g in ipairs(animatedGradients) do pcall(function() g.Rotation = 45 end) end
-            end
-            scheduleSave()
-        end,
-    })
-    createToggle(perfPage, {
-        key = "perfGuard", name = "Performance Guard", desc = "Auto optimizer when FPS drops",
-        tip = "Watches your FPS. If it stays under the threshold for 5 seconds it turns the Graphics Optimizer on by itself.",
-        accent = Theme.Accent2,
-        callback = function(on) Cfg.perfGuard = on and true or false; scheduleSave() end,
-    })
-    createSlider(perfPage, {
-        key = "guardFps", name = "Guard Threshold", desc = "Turn the optimizer on below this FPS • 15 - 60",
-        tip = "Performance Guard reacts when your FPS stays below this number.",
-        min = 15, max = 60, value = Cfg.guardFps, accent = Theme.Accent2,
-        onChange = function(v) Cfg.guardFps = v; scheduleSave() end,
-    })
-    UI.toggles.liteUI.Set(Cfg.liteUI == true, true)
-    UI.toggles.perfGuard.Set(Cfg.perfGuard == true, true)
 
     local Guard = { acc = 0, frames = 0, low = 0, ok = 0, engaged = false }
     Loop.register("Performance Guard", function(dt)
@@ -5963,7 +6920,7 @@ local function buildMain()
         teamCheck = "Team", fovCircle = "FOV", hitbox = "Hitbox", autoClick = "Click",
         aimPredict = "Lead", freecam = "Cam", autoJump = "Jump", antiFling = "Fling",
         espBox = "Box", mm2Roles = "Roles", mm2Notify = "Alerts", mm2Coins = "Coins",
-        mm2GunRadar = "Gun", aimWallCheck = "Wall" }
+        mm2GunRadar = "Gun", aimWallCheck = "Wall", waterWalk = "Water", seaBeast = "Beast", autoChest = "Chest", dangerGuard = "Guard" }
 
     local function getPing()
         local ok, v = pcall(function()
@@ -6131,6 +7088,7 @@ local function buildMain()
     track(plLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
         plList.CanvasSize = UDim2.new(0, 0, 0, plLayout.AbsoluteContentSize.Y + 4)
     end))
+    UI.attachScroll(plList)
     PlayerList.list = plList
 
     local function spectate(plr)
@@ -6786,6 +7744,7 @@ local function buildMain()
     track(sbLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
         sbList.CanvasSize = UDim2.new(0, 0, 0, sbLayout.AbsoluteContentSize.Y + 4)
     end))
+    UI.attachScroll(sbList)
     local sbNote = create("TextLabel", {
         Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, Text = "Press Refresh to list public servers.",
         TextSize = 12, TextColor3 = Theme.TextDim, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
@@ -6939,6 +7898,7 @@ local function buildMain()
         track(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
             frame.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 4)
         end))
+        UI.attachScroll(frame)
         return frame
     end
     local function clearList(list)
@@ -7309,6 +8269,8 @@ local function buildMain()
         pcall(function() UI.sliders.timeOfDay.Set(0) end)
         pcall(function() UI.sliders.camFov.Set(0) end)
         pcall(function() UI.sliders.gravity.Set(0) end)
+        pcall(function() UI.sliders.boatSpeed.Set(0) end)
+        pcall(function() UI.sliders.chestSpeed.Set(5) end)
         pcall(function() UI.sliders.auraRadius.Set(AURA_RADIUS_DEFAULT) end)
         pcall(function() UI.sliders.hitboxScale.Set(2) end)
         pcall(function() UI.sliders.autoClickCps.Set(10) end)
@@ -7336,6 +8298,11 @@ local function buildMain()
         pcall(function() UI.toggles.mm2Roles.Set(false, true) end)
         pcall(function() UI.toggles.mm2Notify.Set(false, true) end)
         pcall(function() UI.toggles.mm2Coins.Set(false, true) end)
+        pcall(function() UI.toggles.waterWalk.Set(false, true) end)
+        pcall(function() UI.toggles.seaBeast.Set(false, true) end)
+        pcall(function() UI.toggles.autoChest.Set(false, true) end)
+        pcall(function() UI.toggles.dangerGuard.Set(false, true) end)
+        pcall(function() UI.sliders.dangerRadius.Set(45) end)
         pcall(function() UI.toggles.mm2GunRadar.Set(false, true) end)
         pcall(function() UI.sliders.aimFov.Set(30) end)
         pcall(function() UI.sliders.aimRange.Set(200) end)
