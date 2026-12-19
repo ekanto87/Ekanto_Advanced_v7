@@ -207,16 +207,16 @@ local Theme = {
     Text      = Color3.fromRGB(246, 248, 253),
     TextDim   = Color3.fromRGB(178, 182, 200),
     TextFaint = Color3.fromRGB(126, 130, 150),
-    Accent    = Color3.fromRGB(140, 110, 255),
-    Accent2   = Color3.fromRGB(0, 216, 255),
-    OnAccent  = Color3.fromRGB(20, 16, 44),
+    Accent    = Color3.fromRGB(255, 120, 90),
+    Accent2   = Color3.fromRGB(255, 84, 168),
+    OnAccent  = Color3.fromRGB(74, 28, 34),
     Green     = Color3.fromRGB(80, 230, 150),
     Red       = Color3.fromRGB(255, 84, 108),
     Amber     = Color3.fromRGB(255, 190, 80),
     Black     = Color3.fromRGB(13, 14, 18),
     Dark      = Color3.fromRGB(26, 27, 36),
     White     = Color3.fromRGB(246, 248, 253),
-    Cyan      = Color3.fromRGB(140, 110, 255),
+    Cyan      = Color3.fromRGB(255, 120, 90),
     Track     = Color3.fromRGB(54, 57, 74),
     Off       = Color3.fromRGB(134, 138, 158),
     HoverGrey = Color3.fromRGB(50, 52, 66),
@@ -232,7 +232,7 @@ local THEME_PRESETS = {
     { name = "Gold",    c1 = Color3.fromRGB(255, 190, 74),  c2 = Color3.fromRGB(255, 140, 66), dark = Color3.fromRGB(74, 50, 14) },
     { name = "Mono",    c1 = Color3.fromRGB(230, 232, 242), c2 = Color3.fromRGB(150, 162, 205), dark = Color3.fromRGB(46, 48, 60) },
 }
-Theme.OnDark = THEME_PRESETS[1].dark
+Theme.OnDark = THEME_PRESETS[2].dark
 
 local FONT_PRESETS = {}
 do
@@ -253,11 +253,15 @@ local function fontPreset(name)
     return FONT_PRESETS[1]
 end
 
+local function sameColor(a, b)
+    return math.abs(a.R - b.R) < 0.004 and math.abs(a.G - b.G) < 0.004 and math.abs(a.B - b.B) < 0.004
+end
+
 local function themeMap(c)
     for _, p in ipairs(THEME_PRESETS) do
-        if c == p.c1 then return Theme.Accent
-        elseif c == p.c2 then return Theme.Accent2
-        elseif c == p.dark then return Theme.OnAccent end
+        if sameColor(c, p.c1) then return Theme.Accent
+        elseif sameColor(c, p.c2) then return Theme.Accent2
+        elseif sameColor(c, p.dark) then return Theme.OnAccent end
     end
     return nil
 end
@@ -323,14 +327,14 @@ local SOUND_IDS = {
 -- ============================================================
 local TOGGLE_KEYS = { "fly", "godMode", "invisible", "esp", "aura", "optimizer", "noFog", "fullBright",
     "noclip", "antiAfk", "espInfo", "espUsername", "espBox", "aimLock", "aimHead", "aimNpc", "aimFire",
-    "aimPredict", "aimWallCheck", "netSleep", "speedLegacy", "smartHop", "auraPlayers", "fallRescue",
+    "aimPredict", "aimWallCheck", "aimPerfect", "netSleep", "speedLegacy", "smartHop", "auraPlayers", "fallRescue",
     "teamCheck", "fovCircle", "hitbox", "autoClick", "freecam", "autoJump", "antiFling",
     "mm2Roles", "mm2Notify", "mm2Coins", "mm2GunRadar", "espTp", "espTracers", "infJump",
     "waterWalk", "seaBeast", "autoChest", "dangerGuard" }
 local PASSIVE_RESTORE = { godMode = true, invisible = true, esp = true,
     optimizer = true, noFog = true, fullBright = true, antiAfk = true, espInfo = true,
     espUsername = true, espBox = true, aimLock = true, aimHead = true, aimNpc = true, aimFire = true,
-    aimWallCheck = true,
+    aimWallCheck = true, aimPerfect = true,
     netSleep = true, smartHop = true, auraPlayers = true, fallRescue = true,
     teamCheck = true, fovCircle = true, antiFling = true,
     mm2Roles = true, mm2Notify = true, mm2Coins = true, mm2GunRadar = true,
@@ -343,7 +347,7 @@ local DEFAULT_CONFIG = {
     noclip = false, antiAfk = false, espInfo = true,
     espUsername = false, espBox = false, espDistance = 0,
     aimLock = false, aimFov = 30, aimSmooth = 4, aimHead = true, aimNpc = false, aimFire = false,
-    aimRange = 200, aimPredict = true, aimWallCheck = false,
+    aimRange = 200, aimPredict = true, aimWallCheck = false, aimPerfect = true,
     teamCheck = false, fovCircle = true,
     hitbox = false, hitboxScale = 2,
     autoClick = false, autoClickCps = 10,
@@ -355,7 +359,7 @@ local DEFAULT_CONFIG = {
     mm2GunRadar = false, waterWalk = false, seaBeast = false, autoChest = false, chestSpeed = 5,
     dangerGuard = false, dangerRadius = 45,
     espTp = true,
-    espTracers = false, infJump = false, aimPriority = "Crosshair",
+    espTracers = false, infJump = false, aimPriority = "Pointed",
     timeOfDay = 0, camFov = 0, gravity = 0, boatSpeed = 0,
     auraRadius = AURA_RADIUS_DEFAULT,
     microStep = 20, netSleep = true, speedLegacy = false, smartHop = true,
@@ -364,7 +368,7 @@ local DEFAULT_CONFIG = {
     speedBrake = SPEED_BRAKE_DEFAULT,
     fallRescue = true,
     version = CONFIG_VERSION, volume = 40, perGame = false, waypoints = {}, recentGames = {},
-    theme = "Aurora", uiScale = 100, toasts = true, hud = false, hopMax = 8,
+    theme = "Sunset", themeChosen = false, uiScale = 100, toasts = true, hud = false, hopMax = 8,
     font = "Clean", textBoost = 1,
     renderLevel = 0, fpsCap = 0, animCap = 0, viewDist = 0,
     liteUI = false, perfGuard = false, guardFps = 30,
@@ -550,9 +554,9 @@ end
 
 local function themeRole(c)
     for _, p in ipairs(THEME_PRESETS) do
-        if c == p.c1 then return "Accent"
-        elseif c == p.c2 then return "Accent2"
-        elseif c == p.dark then return "OnAccent" end
+        if sameColor(c, p.c1) then return "Accent"
+        elseif sameColor(c, p.c2) then return "Accent2"
+        elseif sameColor(c, p.dark) then return "OnAccent" end
     end
     return nil
 end
@@ -598,11 +602,12 @@ function ThemeFx.apply(e)
             if it.kps then
                 local out = {}
                 for _, k in ipairs(it.kps) do
-                    out[#out + 1] = ColorSequenceKeypoint.new(k.time, k.to and k.from:Lerp(k.to, e) or k.from)
+                    out[#out + 1] = ColorSequenceKeypoint.new(k.time,
+                        k.to and (e >= 1 and k.to or k.from:Lerp(k.to, e)) or k.from)
                 end
                 it.inst.Color = ColorSequence.new(out)
             else
-                it.inst[it.prop] = it.from:Lerp(it.to, e)
+                it.inst[it.prop] = (e >= 1) and it.to or it.from:Lerp(it.to, e)
             end
         end)
     end
@@ -992,6 +997,7 @@ local function migrateConfig(data)
     end
     if v < 10 then
         data.aimWallCheck = data.aimWallCheck == true
+        data.aimPerfect = data.aimPerfect == true
         if type(data.aimSmooth) == "number" and data.aimSmooth > 8 then data.aimSmooth = 6 end
         if type(data.aimRange) == "number" and data.aimRange < 200 then data.aimRange = 200 end
         v = 10
@@ -1034,7 +1040,8 @@ local function applyConfigData(data)
     if type(data.boatSpeed) == "number" then Cfg.boatSpeed = math.clamp(math.floor(data.boatSpeed + 0.5), 0, 3) end
     if type(data.chestSpeed) == "number" then Cfg.chestSpeed = (data.chestSpeed >= 1 and data.chestSpeed <= 10) and math.floor(data.chestSpeed + 0.5) or 5 end
     if type(data.dangerRadius) == "number" then Cfg.dangerRadius = math.clamp(math.floor(data.dangerRadius + 0.5), 20, 100) end
-    if type(data.theme) == "string" then
+    if type(data.themeChosen) == "boolean" then Cfg.themeChosen = data.themeChosen end
+    if type(data.theme) == "string" and Cfg.themeChosen == true then
         for _, pr in ipairs(THEME_PRESETS) do
             if pr.name == data.theme then Cfg.theme = pr.name end
         end
@@ -1051,7 +1058,7 @@ local function applyConfigData(data)
     if type(data.textBoost) == "number" then Cfg.textBoost = math.clamp(math.floor(data.textBoost + 0.5), 0, 4) end
     if type(data.verifiedAt) == "number" then Cfg.verifiedAt = data.verifiedAt end
     if type(data.aimPriority) == "string" then
-        local okp = { Crosshair = true, Distance = true, Health = true }
+        local okp = { Crosshair = true, Distance = true, Health = true, Pointed = true, Nearest = true }
         if okp[data.aimPriority] then Cfg.aimPriority = data.aimPriority end
     end
     if type(data.aimFov) == "number" then Cfg.aimFov = math.clamp(math.floor(data.aimFov + 0.5), 5, 90) end
@@ -1158,6 +1165,7 @@ end
 local function applyTheme(name)
     if not setThemeColors(name) then return end
     Cfg.theme = name
+    Cfg.themeChosen = true
     if ScreenGui then
         ThemeFx.finish()
         local items = ThemeFx.collect()
@@ -1527,7 +1535,8 @@ end
 -- ---------- 6d2. Freecam ----------
 local Freecam = { active = false, yaw = 0, pitch = 0, pos = Vector3.zero, savedType = nil, savedWalk = nil,
     savedUseJump = nil, savedJumpPower = nil, savedJumpHeight = nil,
-    mouseConn = nil, hud = nil, hudLabel = nil, locked = false, keyConn = nil }
+    mouseConn = nil, hud = nil, hudLabel = nil, locked = false, keyConn = nil,
+    lookConn = nil, lookDelta = Vector2.zero }
 local FREECAM_BIND = "EkantoFreecam"
 local FREECAM_LOCK_KEY = Enum.KeyCode.Z   -- toggles the mouse lock while in freecam
 
@@ -1546,7 +1555,7 @@ function Freecam.ensureHud()
     addStroke(h, Theme.Hairline, 1, 0.45)
     Freecam.hudLabel = create("TextLabel", {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-        Text = "FREECAM   WASD move   SPACE up   SHIFT down   Z mouse lock   V exit",
+        Text = "FREECAM   WASD move   SPACE up   SHIFT down   HOLD RIGHT MOUSE look   Z mouse lock   V exit",
         TextSize = 12, TextColor3 = Theme.Text,
     }, h)
     Freecam.hud = h
@@ -1629,6 +1638,17 @@ function Freecam.enable()
         end
     end)
 
+    -- Mouse look reads the mouse-move EVENT delta. GetMouseDelta() only returns anything while
+    -- the mouse is locked, so with the cursor free (hold right mouse to look) it was always
+    -- zero — that is why the mouse never turned the freecam.
+    if Freecam.lookConn then pcall(function() Freecam.lookConn:Disconnect() end) end
+    Freecam.lookDelta = Vector2.zero
+    Freecam.lookConn = UserInputService.InputChanged:Connect(function(input)
+        if Freecam.active and input.UserInputType == Enum.UserInputType.MouseMovement then
+            Freecam.lookDelta += Vector2.new(input.Delta.X, input.Delta.Y)
+        end
+    end)
+
     Freecam.ensureHud()
     pcall(function() RunService:UnbindFromRenderStep(FREECAM_BIND) end)
     -- bind AFTER the game camera (Camera.Value + 2) so our CFrame + mouse lock win
@@ -1649,8 +1669,18 @@ function Freecam.step(dt)
     end
 
     local sens = 0.0026
-    if Freecam.locked or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
-        local delta = UserInputService:GetMouseDelta()
+    local rmb = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+    if not Freecam.locked then
+        -- while right mouse is held, pin the cursor in place (like the normal camera does) so
+        -- it can't run off the edge of the screen and stop turning
+        local want = rmb and Enum.MouseBehavior.LockCurrentPosition or Enum.MouseBehavior.Default
+        if UserInputService.MouseBehavior ~= want then
+            pcall(function() UserInputService.MouseBehavior = want end)
+        end
+    end
+    local delta = Freecam.lookDelta
+    Freecam.lookDelta = Vector2.zero
+    if Freecam.locked or rmb then
         Freecam.yaw -= delta.X * sens
         Freecam.pitch = math.clamp(Freecam.pitch - delta.Y * sens, math.rad(-89), math.rad(89))
     end
@@ -1697,6 +1727,7 @@ function Freecam.disable()
     pcall(function() RunService:UnbindFromRenderStep(FREECAM_BIND) end)
     if Freecam.mouseConn then pcall(function() Freecam.mouseConn:Disconnect() end); Freecam.mouseConn = nil end
     if Freecam.keyConn then pcall(function() Freecam.keyConn:Disconnect() end); Freecam.keyConn = nil end
+    if Freecam.lookConn then pcall(function() Freecam.lookConn:Disconnect() end); Freecam.lookConn = nil end
     Freecam.hideHud()
     local cam = workspace.CurrentCamera
     if cam and Freecam.savedType then cam.CameraType = Freecam.savedType end
@@ -1741,6 +1772,19 @@ function Speed.cast(origin, vec)
         sweepParams.FilterDescendantsInstances = list
     end
     return nil
+end
+
+-- True only when there is genuinely nothing solid below you: a real void. A long fall onto
+-- the ground, a roof, or into the sea is a NORMAL fall and must never be "rescued". Cached for
+-- 0.25 s so a long fall costs at most four raycasts a second.
+function Speed.noGroundBelow(char, hrp)
+    local now = os.clock()
+    if now - (Speed.voidAt or 0) < 0.25 then return Speed.voidCached == true end
+    Speed.voidAt = now
+    sweepParams.FilterDescendantsInstances = { char }
+    local hit = workspace:Raycast(hrp.Position, Vector3.new(0, -5000, 0), sweepParams)
+    Speed.voidCached = (hit == nil)
+    return Speed.voidCached
 end
 
 function Speed.reset()
@@ -1816,7 +1860,10 @@ function Speed.step(hrp, hum, dt)
     if Cfg.fallRescue then
         if hum.FloorMaterial ~= Enum.Material.Air then
             Speed.lastSafe = hrp.Position
-        elseif Speed.lastSafe and hrp.Position.Y < (Speed.lastSafe.Y - 70) then
+        elseif Speed.lastSafe and hrp.Position.Y < (Speed.lastSafe.Y - 70)
+            and Speed.noGroundBelow(char, hrp) then
+            -- (before this check, ANY fall of 70+ studs below the last spot you stood on yanked
+            -- you back up there, which is the rubber-band you saw when dropping from the sky)
             if os.clock() - Speed.rescueAt > 1.0 then
                 Speed.rescueAt = os.clock()
                 hrp.CFrame = CFrame.new(Speed.lastSafe + Vector3.new(0, 3, 0))
@@ -1915,7 +1962,11 @@ do
             safeAt = now
         end
         -- 3) a fling = huge speed or spin: cancel it, go back to the safe spot
-        local flung = (v.Magnitude > 320 and not scripted) or w.Magnitude > 90
+        -- only SIDEWAYS or UPWARD speed counts as a fling. Falling from the sky naturally builds
+        -- well past 320 studs/s straight down; counting that is what snapped you back up after a
+        -- long drop (and adding run speed on top pushed the total over the limit even sooner)
+        local flatSpeed = Vector3.new(v.X, 0, v.Z).Magnitude
+        local flung = ((flatSpeed > 320 or v.Y > 320) and not scripted) or w.Magnitude > 90
         if flung then
             hrp.AssemblyLinearVelocity = Vector3.zero
             hrp.AssemblyAngularVelocity = Vector3.zero
@@ -1935,7 +1986,8 @@ do
         end
         -- 4) void: fell under the map -> back to safe ground
         local voidY = workspace.FallenPartsDestroyHeight + 150
-        if hrp.Position.Y < voidY or (v.Y < -300 and safeCF and hrp.Position.Y < safeCF.Position.Y - 120) then
+        if hrp.Position.Y < voidY or (v.Y < -300 and safeCF and hrp.Position.Y < safeCF.Position.Y - 120
+            and Speed.noGroundBelow(char, hrp)) then
             if safeCF then
                 hrp.AssemblyLinearVelocity = Vector3.zero
                 hrp.CFrame = safeCF + Vector3.new(0, 3, 0)
@@ -2137,9 +2189,39 @@ function ESP.colorFor(player)
     end
     return Theme.Red
 end
+-- Fights the rubber-band-back some games show after a client-side teleport. Your recording
+-- showed exactly which case this is: you really did arrive next to the target (their tag read
+-- 3 studs), stood there for about 1 to 1.5 real seconds, then landed back near the old spot.
+-- That delay is the signature of a SERVER-side correction — something on the server's own clock
+-- decided the jump was invalid and reset you — not a same-frame physics jitter, which is the
+-- "both tricks below can't stop it" case I warned about last time. So this isn't guaranteed,
+-- nuu~, but it gives both tricks a real chance to win that fight instead of giving up in 0.4s:
+--  1) Network ownership of your own HumanoidRootPart is re-claimed on EVERY frame of the hold,
+--     not just once, in case the server's correction also hands ownership back to itself.
+--  2) The hold window is now 2.5 seconds, long enough to still be running when a ~1 to 1.5 s
+--     correction fires, so the very next frame after the server snaps you back, this snaps you
+--     forward again — the correction should show as at most a one-frame flicker instead of the
+--     multi-second bounce in your recording, PROVIDED the server only corrects you once per
+--     teleport. If it keeps re-correcting for longer than 2.5 s, tell me and I'll push it further.
+local function tpHold(hrp, target, seconds)
+    local until_ = os.clock() + seconds
+    local conn
+    conn = RunService.Heartbeat:Connect(function()
+        if not hrp.Parent or os.clock() >= until_ then
+            if conn then conn:Disconnect() end
+            return
+        end
+        pcall(function() hrp:SetNetworkOwner(LocalPlayer) end)
+        if (hrp.Position - target.Position).Magnitude > 2 then
+            hrp.CFrame = target
+        end
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+    end)
+end
 
 -- tap an ESP tag -> warp right behind that player
-function ESP.teleportTo(player)
+function ESP.teleportTo(player, silent)
     local _, _, myHrp = getCharacterParts()
     local char = player.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -2152,10 +2234,15 @@ function ESP.teleportTo(player)
         return
     end
     local target = hrp.CFrame * CFrame.new(0, 2.4, 3.6)
+    pcall(function() myHrp:SetNetworkOwner(LocalPlayer) end)
     myHrp.CFrame = target
     myHrp.AssemblyLinearVelocity = Vector3.zero
+    myHrp.AssemblyAngularVelocity = Vector3.zero
+    tpHold(myHrp, target, 2.5)
     Speed.lastSafe = myHrp.Position
-    Toast.show("Teleported to " .. player.DisplayName, Theme.Accent2, 1.6)
+    if not silent then
+        Toast.show("Teleported to " .. player.DisplayName, Theme.Accent2, 1.6)
+    end
 end
 
 function ESP.refreshTpButtons()
@@ -2229,17 +2316,67 @@ function ESP.buildTag(player, char)
     }, ESP.folder)
     tracer:SetAttribute("NoTheme", true)
 
-    -- small TP button above the tag: ONLY this teleports (visible only while ESP TP is on)
+    -- TP button above the tag: ONLY this teleports (visible only while ESP TP is on).
+    -- Premium pill: horizontal accent gradient, glass gloss on the top half, white hairline,
+    -- chevron + label, and hover / press animation through a UIScale so the layout never shifts.
+    local TP_TWEEN = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local WHITE = Color3.new(1, 1, 1)
     local tpBtn = create("TextButton", {
         Name = "TpButton", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0),
-        Size = UDim2.fromOffset(40, 18), BackgroundColor3 = Theme.Bg, BackgroundTransparency = 0.1,
-        BorderSizePixel = 0, Text = "TP", TextSize = 12, TextColor3 = Theme.Accent2,
-        AutoButtonColor = false, ZIndex = 20, Visible = Cfg.espTp == true,
+        Size = UDim2.fromOffset(92, 22), BackgroundColor3 = WHITE, BackgroundTransparency = 0,
+        BorderSizePixel = 0, Text = "", AutoButtonColor = false, ZIndex = 20,
+        Visible = Cfg.espTp == true,
     })
     tpBtn:SetAttribute("NoTheme", true); tpBtn:SetAttribute("NoFont", true); tpBtn:SetAttribute("NoBoost", true)
-    addCorner(tpBtn, 6)
-    local tpStroke = addStroke(tpBtn, Theme.Accent2, 1.2, 0.1)
+    addCorner(tpBtn, 11)
+    local tpFill = addGradient(tpBtn, Theme.Accent, Theme.Accent2, 0)
+    local tpStroke = addStroke(tpBtn, WHITE, 1.2, 0.55)
     tpStroke:SetAttribute("NoTheme", true)
+    local tpScale = create("UIScale", { Scale = 1 }, tpBtn)
+    local gloss = create("Frame", {
+        Name = "Gloss", Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 0.5, -2),
+        BackgroundColor3 = WHITE, BackgroundTransparency = 0.6, BorderSizePixel = 0,
+        Active = false, ZIndex = 21,
+    }, tpBtn)
+    gloss:SetAttribute("NoTheme", true)
+    addCorner(gloss, 9)
+    create("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0, 1) }, gloss)
+    local tpIcon = create("TextLabel", {
+        Position = UDim2.fromOffset(9, 0), Size = UDim2.fromOffset(14, 22), BackgroundTransparency = 1,
+        Text = "\194\187", Font = Enum.Font.GothamBlack, TextSize = 18, TextColor3 = WHITE,
+        TextStrokeTransparency = 0.75, TextStrokeColor3 = Theme.Black, Active = false, ZIndex = 22,
+    }, tpBtn)
+    local tpText = create("TextLabel", {
+        Position = UDim2.fromOffset(24, 0), Size = UDim2.new(1, -30, 1, 0), BackgroundTransparency = 1,
+        Text = "TELEPORT", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = WHITE,
+        TextStrokeTransparency = 0.7, TextStrokeColor3 = Theme.Black,
+        TextXAlignment = Enum.TextXAlignment.Center, Active = false, ZIndex = 22,
+    }, tpBtn)
+    for _, l in ipairs({ tpIcon, tpText }) do
+        l:SetAttribute("NoTheme", true); l:SetAttribute("NoFont", true); l:SetAttribute("NoBoost", true)
+    end
+
+    local hovering = false
+    local function tpTween(inst, props)
+        pcall(function() TweenService:Create(inst, TP_TWEEN, props):Play() end)
+    end
+    tpBtn.MouseEnter:Connect(function()
+        hovering = true
+        tpTween(tpScale, { Scale = 1.07 })
+        tpTween(tpStroke, { Transparency = 0.1 })
+        tpTween(tpFill, { Rotation = 180 })
+        tpTween(gloss, { BackgroundTransparency = 0.45 })
+    end)
+    tpBtn.MouseLeave:Connect(function()
+        hovering = false
+        tpTween(tpScale, { Scale = 1 })
+        tpTween(tpStroke, { Transparency = 0.55 })
+        tpTween(tpFill, { Rotation = 0 })
+        tpTween(gloss, { BackgroundTransparency = 0.6 })
+    end)
+    tpBtn.MouseButton1Down:Connect(function() tpTween(tpScale, { Scale = 0.93 }) end)
+    tpBtn.MouseButton1Up:Connect(function() tpTween(tpScale, { Scale = hovering and 1.07 or 1 }) end)
+
     tpBtn.Parent = gui
 
     tpBtn.MouseButton1Click:Connect(function()
@@ -2274,8 +2411,16 @@ function ESP.update()
             local roleTag = RoleLabelFor(player)
             -- invisible players: every body part transparent, so a normal highlight shows nothing.
             -- Re-checked 3x per second; they get a solid always-on-top box around the root part.
+            -- Skipped entirely on a dead body: Roblox fades a corpse's own transparency toward 1
+            -- right before it's removed, which this used to misread as "went invisible" and pop
+            -- the box up on a fresh kill — that's the box you saw right after killing someone.
             local nowT = os.clock()
-            if nowT - (t.invAt or 0) > 0.3 then
+            local deadForInv = t.hum and t.hum.Health <= 0
+            if deadForInv then
+                t.invisible = false
+                local ib = ESP.invBoxes[player]
+                if ib then pcall(function() ib:Destroy() end); ESP.invBoxes[player] = nil end
+            elseif nowT - (t.invAt or 0) > 0.3 then
                 t.invAt = nowT
                 local seen = false
                 for _, p in ipairs(char:GetChildren()) do
@@ -2323,7 +2468,12 @@ function ESP.update()
             end
 
             -- box esp
-            if (Cfg.espBox or t.invisible) and visible and t.box then
+            -- Skipped on a dead body: Blox Fruits ragdolls on death, flinging the Head far
+            -- from the HumanoidRootPart for a few seconds, and the box math below uses exactly
+            -- those two points — that mismatch is what made a stretched/glitched box appear
+            -- right after a kill. A corpse has nothing left to box around anyway.
+            local isDead = hum and hum.Health <= 0
+            if (Cfg.espBox or t.invisible) and visible and t.box and not isDead then
                 local head = char:FindFirstChild("Head")
                 local topPos = head and head.Position or (root.Position + Vector3.new(0, 2, 0))
                 local botPos = root.Position - Vector3.new(0, 3, 0)
@@ -3171,16 +3321,22 @@ function GameMode.trackSheriff(plr, char)
     end))
 end
 
+-- Marks the REAL dropped gun, permanently, for as long as it lies on the ground — including
+-- a second, third, etc. holder: whoever picks it up gets tracked the same as the original
+-- sheriff (trackSheriff fires for anyone whose role becomes "sheriff"), so when THEY die, this
+-- fires again and re-marks it. My previous pass over-corrected this: it dropped the "who died"
+-- requirement entirely, so ANY unheld gun-keyword-named part anywhere — including some other,
+-- unrelated player's own weapon falling out of their backpack when THEY died — got marked too,
+-- which is the "a gun mark shows up whenever literally anyone dies" bug. Fixed by requiring
+-- either the game's own trusted "GunDrop"-named part (that name alone only ever appears from
+-- the real event, so it needs no correlation), or an actual tracked gun-holder's death — just
+-- without the old 5-second time-window, which is what caused the original "doesn't re-mark"
+-- gap by rejecting a correlation that arrived a little late.
 function GameMode.tryAlert()
     if not Cfg.mm2GunRadar then return end
     local drop = GameMode.gunDrop
     if not (drop and drop.Parent) then return end
-    if drop == GameMode.alertDrop then return end
-    if GameMode.markActive and GameMode.alertDrop then
-        -- same drop, the mark just moved onto the real gun
-        GameMode.alertDrop = drop
-        return
-    end
+    if drop == GameMode.alertDrop and GameMode.markActive then return end
 
     local d = GameMode.lastDeath
     if not d then
@@ -3194,18 +3350,13 @@ function GameMode.tryAlert()
             end
         end
     end
-    -- the game's own "GunDrop" part only ever exists after a gun holder died, so it is
-    -- trusted even if the death event itself was missed
+    -- the game's own "GunDrop" part only ever exists after a real gun holder died, so it's
+    -- trusted on its own; anything else (a fallback-matched, generically gun-named part) needs
+    -- an actual tracked holder death behind it, or it's just someone else's unrelated weapon
     local nm = string.lower(drop.Name)
     local pn = drop.Parent and string.lower(drop.Parent.Name) or ""
     local strict = string.find(nm, "gundrop", 1, true) or string.find(pn, "gundrop", 1, true)
-    -- only the REAL gun: the game's own GunDrop part (it only exists once whoever
-    -- held the gun died), or a gun that appeared right when a gun holder died.
-    -- Ordinary players dying never mark anything.
-    if not d or math.abs(d.time - GameMode.dropTime) > 5 then
-        if not strict then return end
-        d = nil
-    end
+    if not d and not strict then return end
 
     GameMode.lastDeath = nil
     GameMode.alertDrop = drop
@@ -3683,19 +3834,49 @@ end
 
 local AIM_BODY_PARTS = { "UpperTorso", "Torso", "HumanoidRootPart" }
 
--- Always aim at a REAL damage part. Head first, then the fattest torso piece so a
--- late frame / tiny aim error still lands inside the hitbox.
-local function aimPart(char)
-    if not char then return nil end
+local aimSweep = RaycastParams.new()
+aimSweep.FilterType = Enum.RaycastFilterType.Exclude
+aimSweep.IgnoreWater = true
+local aimPartCache = setmetatable({}, { __mode = "k" })
+
+local function aimPartList(char)
+    local list = {}
     if Cfg.aimHead then
         local head = char:FindFirstChild("Head")
-        if head then return head end
+        if head then table.insert(list, head) end
     end
     for _, n in ipairs(AIM_BODY_PARTS) do
         local p = char:FindFirstChild(n)
-        if p then return p end
+        if p then table.insert(list, p) end
     end
-    return char.PrimaryPart
+    if #list == 0 and char.PrimaryPart then table.insert(list, char.PrimaryPart) end
+    return list
+end
+
+-- Always aim at a REAL damage part. Head first, then the fattest torso piece so a
+-- late frame / tiny aim error still lands inside the hitbox.
+-- Perfect Aim + Wall Check together: if the head is covered but the torso is open, switch to
+-- the open part instead of locking onto a spot you can't actually hit (cached ~50ms so the
+-- extra raycasts stay cheap).
+local function aimPart(char)
+    if not char then return nil end
+    local list = aimPartList(char)
+    local first = list[1]
+    if not (Cfg.aimPerfect and Cfg.aimWallCheck) or #list < 2 then return first end
+    local cam = workspace.CurrentCamera
+    if not cam then return first end
+    local now = os.clock()
+    local cached = aimPartCache[char]
+    if cached and now - cached.t < 0.05 and cached.part.Parent then return cached.part end
+    local origin = cam.CFrame.Position
+    aimSweep.FilterDescendantsInstances = { LocalPlayer.Character }
+    local chosen = first
+    for _, part in ipairs(list) do
+        local hit = workspace:Raycast(origin, part.Position - origin, aimSweep)
+        if not hit or hit.Instance:IsDescendantOf(char) then chosen = part break end
+    end
+    aimPartCache[char] = { part = chosen, t = now }
+    return chosen
 end
 
 -- lead the target by ping + a fixed reaction constant, clamped so a flinging
@@ -3708,7 +3889,10 @@ local function aimPos(part)
     pcall(function() ping = LocalPlayer:GetNetworkPing() end)
     local lead = math.clamp(ping + 0.045, 0.045, 0.35)
     local offset = v * lead
-    if offset.Magnitude > 24 then offset = offset.Unit * 24 end
+    -- raised from 24: Blox Fruits movement (dashes, flight, fast fruits) regularly outruns
+    -- that old cap, so the lead point used to fall short and the lock would sit visibly
+    -- behind a fast-moving target
+    if offset.Magnitude > 36 then offset = offset.Unit * 36 end
     return part.Position + offset
 end
 
@@ -3719,10 +3903,6 @@ local function aimAngle(cam, char)
     if dir.Magnitude < 0.1 then return nil end
     return math.deg(math.acos(math.clamp(dir.Unit:Dot(cam.CFrame.LookVector), -1, 1))), part
 end
-
-local aimSweep = RaycastParams.new()
-aimSweep.FilterType = Enum.RaycastFilterType.Exclude
-aimSweep.IgnoreWater = true
 
 local function aimVisible(origin, char, part)
     if not Cfg.aimWallCheck then return true end
@@ -3743,10 +3923,50 @@ local function aimValid(char, maxDist)
     return true
 end
 
+-- Pointed mode: a target counts as "under the crosshair" when the crosshair ray hits it, or its
+-- aim part is within this many pixels of the crosshair (uncalibrated, same radius as the pin pick)
+local AIM_POINT_PIXELS = 70
+-- Nearest mode: a different player only steals the lock when clearly closer than the current one
+local AIM_SWITCH_RATIO = 0.8
+
+-- Where the crosshair is on screen: viewport centre with a locked/centred mouse (shift lock,
+-- first person), otherwise the free cursor
+local function aimCrosshairPoint(cam)
+    if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+        or not UserInputService.MouseEnabled then
+        return cam.ViewportSize * 0.5
+    end
+    local ok, loc = pcall(function() return UserInputService:GetMouseLocation() end)
+    if ok and typeof(loc) == "Vector2" then return loc end
+    return cam.ViewportSize * 0.5
+end
+
+local function aimCharUnderPoint(cam, pt, range)
+    local myChar = LocalPlayer.Character
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = myChar and { myChar } or {}
+    local ray = cam:ViewportPointToRay(pt.X, pt.Y)
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * range, params)
+    local node = hit and hit.Instance
+    while node and node ~= workspace do
+        if node:IsA("Model") and node:FindFirstChildOfClass("Humanoid") then return node end
+        node = node.Parent
+    end
+    return nil
+end
+
 local function aimCandidates(cam, fov, range)
     local myChar = LocalPlayer.Character
     local origin = cam.CFrame.Position
     local best, bestScore = nil, nil
+    local mode = Cfg.aimPriority
+    local pointed, nearest = mode == "Pointed", mode == "Nearest"
+    local pt, hitChar
+    if pointed then
+        pt = aimCrosshairPoint(cam)
+        hitChar = aimCharUnderPoint(cam, pt, range)
+    end
     local function consider(char)
         if not char or char == myChar or not char.Parent then return end
         if isFriendly(char) then return end
@@ -3755,15 +3975,26 @@ local function aimCandidates(cam, fov, range)
         local part = aimPart(char)
         if not part then return end
         if (part.Position - origin).Magnitude > range then return end
-        local ang = aimAngle(cam, char)
-        if not ang or ang > fov then return end
-        if not aimVisible(origin, char, part) then return end
-        local score = ang
-        if Cfg.aimPriority == "Distance" then
+        local score
+        if pointed then
+            local sp, onScreen = cam:WorldToViewportPoint(part.Position)
+            local d = math.huge
+            if onScreen and sp.Z > 0 then d = (Vector2.new(sp.X, sp.Y) - pt).Magnitude end
+            if char ~= hitChar and d > AIM_POINT_PIXELS then return end
+            score = (char == hitChar) and -1 or d
+        elseif nearest then
             score = (part.Position - origin).Magnitude
-        elseif Cfg.aimPriority == "Health" then
-            score = hum.Health
+        else
+            local ang = aimAngle(cam, char)
+            if not ang or ang > fov then return end
+            score = ang
+            if mode == "Distance" then
+                score = (part.Position - origin).Magnitude
+            elseif mode == "Health" then
+                score = hum.Health
+            end
         end
+        if not aimVisible(origin, char, part) then return end
         if not bestScore or score < bestScore then bestScore, best = score, char end
     end
     for _, plr in ipairs(Players:GetPlayers()) do
@@ -3889,6 +4120,44 @@ local function aimFireOnce()
     if tool then pcall(function() tool:Activate() end) end
 end
 
+-- Direction the game will actually use for the next hit. With a locked/centred mouse (shift
+-- lock, first person) that's the camera look vector. With a free cursor (normal third person)
+-- it's the cursor's own ray, so snapping the CAMERA toward the target isn't enough if the
+-- cursor itself is pointed somewhere else — Perfect Aim rotates by cursor-ray -> target instead.
+local function aimCursorDir(cam)
+    if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+        or not UserInputService.MouseEnabled then
+        return cam.CFrame.LookVector
+    end
+    local ok, dir = pcall(function()
+        local loc = UserInputService:GetMouseLocation()
+        return cam:ViewportPointToRay(loc.X, loc.Y).Direction.Unit
+    end)
+    if ok and typeof(dir) == "Vector3" and dir.Magnitude > 0.5 then return dir end
+    return cam.CFrame.LookVector
+end
+
+local function aimDesiredCFrame(cam, lookAt)
+    local pos = cam.CFrame.Position
+    local plain = CFrame.lookAt(pos, lookAt)
+    if not Cfg.aimPerfect then return plain end
+    local from = aimCursorDir(cam)
+    local to = (lookAt - pos).Unit
+    local dot = math.clamp(from:Dot(to), -1, 1)
+    if dot > 0.9999999 then return cam.CFrame end
+    local axis = from:Cross(to)
+    if axis.Magnitude < 1e-6 then return plain end
+    return CFrame.new(pos) * CFrame.fromAxisAngle(axis.Unit, math.acos(dot)) * cam.CFrame.Rotation
+end
+
+local function aimIsShooting()
+    if Cfg.aimFire then return true end
+    local ok, down = pcall(function()
+        return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+    end)
+    return ok and down == true
+end
+
 local function aimStep(dt)
     local cam = workspace.CurrentCamera
     if not cam then return end
@@ -3911,20 +4180,38 @@ local function aimStep(dt)
     end
 
     if not target then
-        local keep = false
+        local mode = Cfg.aimPriority
+        local keep, keepDist = false, nil
         if Aim.target and Aim.target.Parent then
             local hum2 = Aim.target:FindFirstChildOfClass("Humanoid")
             local part = hum2 and aimPart(Aim.target)
             if hum2 and hum2.Health > 0 and part and not isFriendly(Aim.target) then
                 local dist = (part.Position - cam.CFrame.Position).Magnitude
                 local ang = aimAngle(cam, Aim.target)
-                if dist <= range * 1.15 and ang and ang <= fov * 1.4
+                local inCone = mode == "Nearest" or (ang and ang <= fov * 1.4)
+                if dist <= range * 1.15 and inCone
                     and aimVisible(cam.CFrame.Position, Aim.target, part) then
-                    keep = true
+                    keep, keepDist = true, dist
                 end
             end
         end
-        if keep then target = Aim.target else target = aimCandidates(cam, fov, range) end
+        if mode == "Pointed" then
+            -- only whoever is under the crosshair; the old lock only bridges the moment the
+            -- lead offset slides the crosshair off the pixel radius
+            target = aimCandidates(cam, fov, range) or (keep and Aim.target or nil)
+        elseif mode == "Nearest" then
+            local cand = aimCandidates(cam, fov, range)
+            if keep and cand and cand ~= Aim.target then
+                local cpart = aimPart(cand)
+                local cdist = cpart and (cpart.Position - cam.CFrame.Position).Magnitude
+                if not cdist or cdist >= keepDist * AIM_SWITCH_RATIO then cand = Aim.target end
+            end
+            target = cand or (keep and Aim.target or nil)
+        elseif keep then
+            target = Aim.target
+        else
+            target = aimCandidates(cam, fov, range)
+        end
     end
 
     if target ~= Aim.target then Aim.firedFor = nil end
@@ -3937,9 +4224,12 @@ local function aimStep(dt)
     local lookAt = aimPos(part)
     local delta = lookAt - cam.CFrame.Position
     if delta.Magnitude < 0.05 then return end
-    local desired = CFrame.lookAt(cam.CFrame.Position, lookAt)
+    local desired = aimDesiredCFrame(cam, lookAt)
 
     local smooth = Cfg.aimSmooth or 0
+    -- Perfect Aim: never glide while you're actually attacking (manual click or Auto Fire),
+    -- so the hit leaves on the real target instead of partway through a smoothed turn
+    if Cfg.aimPerfect and aimIsShooting() then smooth = 0 end
     if smooth <= 0 then
         cam.CFrame = desired
     else
@@ -3952,7 +4242,15 @@ local function aimStep(dt)
     if Cfg.aimFire then
         local now = os.clock()
         local fresh = Aim.firedFor ~= target
-        if fresh or now - Aim.lastFire >= AIM_FIRE_INTERVAL then
+        -- Perfect Aim: only let Auto Fire fire once the real shot direction (cursor ray, not
+        -- just the camera) is actually within ~2 degrees of the aim point
+        local onTarget = true
+        if Cfg.aimPerfect then
+            local toAim = (lookAt - cam.CFrame.Position).Unit
+            local err = math.deg(math.acos(math.clamp(aimCursorDir(cam):Dot(toAim), -1, 1)))
+            onTarget = err <= 2
+        end
+        if onTarget and (fresh or now - Aim.lastFire >= AIM_FIRE_INTERVAL) then
             Aim.lastFire = now
             Aim.firedFor = target
             aimFireOnce()
@@ -5532,7 +5830,7 @@ local function createSlider(page, spec)
 
     -- type an exact number into the value box
     track(valueLabel.Focused:Connect(function()
-        TweenService:Create(valueStroke, HOVER_INFO, { Color = spec.accent or Theme.Accent, Transparency = 0 }):Play()
+        TweenService:Create(valueStroke, HOVER_INFO, { Color = (spec.accent and themeMap(spec.accent)) or spec.accent or Theme.Accent, Transparency = 0 }):Play()
     end))
     track(valueLabel.FocusLost:Connect(function()
         TweenService:Create(valueStroke, HOVER_INFO, { Color = Theme.Hairline, Transparency = 0.5 }):Play()
@@ -6452,6 +6750,13 @@ local function buildMain()
         callback = featureCallback("Aim Wall Check", Features.aimWallCheck),
     })
     createToggle(combatPage, {
+        key = "aimPerfect", name = "Perfect Aim",
+        desc = "Cursor-aware • zero glide while attacking • won't fire off-target",
+        tip = "Rotates by where your cursor actually points (not just the camera centre), which matters in third person. While you're attacking — manual click or Auto Fire — smoothing is forced off so the hit leaves on the real target. With Wall Check on, it also switches from a covered part to an open one instead of locking somewhere you can't hit. Auto Fire only fires once the real aim direction is within about 2 degrees of the target.",
+        accent = Theme.Accent2,
+        callback = function(on) Cfg.aimPerfect = on and true or false; scheduleSave() end,
+    })
+    createToggle(combatPage, {
         key = "aimNpc", name = "Aim at NPCs too", desc = "Include non-player humanoids",
         tip = "Also locks onto NPCs / dummies / mobs, not just real players.",
         accent = Theme.Accent,
@@ -6464,9 +6769,9 @@ local function buildMain()
         callback = function(on) Cfg.aimFire = on and true or false; scheduleSave() end,
     })
     createButton(combatPage, "Cycle Aim Priority", Theme.Accent2,
-        "Crosshair = closest to your crosshair, Distance = nearest player, Health = lowest health first. A toast shows the new mode.",
+        "Pointed = only the player under your crosshair. Nearest = closest player in range, no cone. Crosshair = closest to crosshair inside the FOV cone, Distance = nearest inside the cone, Health = lowest health inside the cone. A toast shows the new mode.",
         function()
-            local order = { "Crosshair", "Distance", "Health" }
+            local order = { "Pointed", "Nearest", "Crosshair", "Distance", "Health" }
             local idx = 1
             for i, n in ipairs(order) do if n == Cfg.aimPriority then idx = i end end
             Cfg.aimPriority = order[idx % #order + 1]
@@ -6920,7 +7225,7 @@ local function buildMain()
         teamCheck = "Team", fovCircle = "FOV", hitbox = "Hitbox", autoClick = "Click",
         aimPredict = "Lead", freecam = "Cam", autoJump = "Jump", antiFling = "Fling",
         espBox = "Box", mm2Roles = "Roles", mm2Notify = "Alerts", mm2Coins = "Coins",
-        mm2GunRadar = "Gun", aimWallCheck = "Wall", waterWalk = "Water", seaBeast = "Beast", autoChest = "Chest", dangerGuard = "Guard" }
+        mm2GunRadar = "Gun", aimWallCheck = "Wall", aimPerfect = "Perfect", waterWalk = "Water", seaBeast = "Beast", autoChest = "Chest", dangerGuard = "Guard" }
 
     local function getPing()
         local ok, v = pcall(function()
@@ -8290,6 +8595,7 @@ local function buildMain()
         pcall(function() UI.toggles.teamCheck.Set(false, true) end)
         pcall(function() UI.toggles.aimPredict.Set(true, true) end)
         pcall(function() UI.toggles.aimWallCheck.Set(false, true) end)
+        pcall(function() UI.toggles.aimPerfect.Set(true, true) end)
         pcall(function() UI.toggles.hitbox.Set(false, true) end)
         pcall(function() UI.toggles.autoClick.Set(false, true) end)
         pcall(function() UI.toggles.freecam.Set(false, true) end)
@@ -8320,7 +8626,7 @@ local function buildMain()
         for action, name in pairs(DEFAULT_KEYS) do Cfg.keys[action] = name end
         Rebind.action = nil
         Rebind.refresh()
-        applyTheme("Aurora")
+        applyTheme("Sunset")
         refreshSwatches()
         Cfg.hopBad, Cfg.hopTries, Cfg.hopPending, Cfg.hopVerify = {}, 0, false, false
         Cfg.panelW, Cfg.panelH = PANEL_SIZE.X.Offset, PANEL_SIZE.Y.Offset
@@ -8768,7 +9074,7 @@ local function buildMain()
         auraplayers = "auraPlayers", rescue = "fallRescue", team = "teamCheck", fov = "fovCircle",
         hitbox = "hitbox", click = "autoClick", autoclick = "autoClick", cam = "freecam",
         freecam = "freecam", jump = "autoJump", fling = "antiFling", box = "espBox", lead = "aimPredict",
-        wall = "aimWallCheck", wallcheck = "aimWallCheck",
+        wall = "aimWallCheck", wallcheck = "aimWallCheck", perfect = "aimPerfect",
         roles = "mm2Roles", mm2 = "mm2Roles", alerts = "mm2Notify", coins = "mm2Coins",
         coin = "mm2Coins", coinfarm = "mm2Coins",
         gun = "mm2GunRadar", gunradar = "mm2GunRadar", gundrop = "mm2GunRadar", sheriff = "mm2GunRadar",
