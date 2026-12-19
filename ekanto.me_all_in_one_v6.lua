@@ -2189,37 +2189,6 @@ function ESP.colorFor(player)
     end
     return Theme.Red
 end
--- Fights the rubber-band-back some games show after a client-side teleport. Your recording
--- showed exactly which case this is: you really did arrive next to the target (their tag read
--- 3 studs), stood there for about 1 to 1.5 real seconds, then landed back near the old spot.
--- That delay is the signature of a SERVER-side correction — something on the server's own clock
--- decided the jump was invalid and reset you — not a same-frame physics jitter, which is the
--- "both tricks below can't stop it" case I warned about last time. So this isn't guaranteed,
--- nuu~, but it gives both tricks a real chance to win that fight instead of giving up in 0.4s:
---  1) Network ownership of your own HumanoidRootPart is re-claimed on EVERY frame of the hold,
---     not just once, in case the server's correction also hands ownership back to itself.
---  2) The hold window is now 2.5 seconds, long enough to still be running when a ~1 to 1.5 s
---     correction fires, so the very next frame after the server snaps you back, this snaps you
---     forward again — the correction should show as at most a one-frame flicker instead of the
---     multi-second bounce in your recording, PROVIDED the server only corrects you once per
---     teleport. If it keeps re-correcting for longer than 2.5 s, tell me and I'll push it further.
-local function tpHold(hrp, target, seconds)
-    local until_ = os.clock() + seconds
-    local conn
-    conn = RunService.Heartbeat:Connect(function()
-        if not hrp.Parent or os.clock() >= until_ then
-            if conn then conn:Disconnect() end
-            return
-        end
-        pcall(function() hrp:SetNetworkOwner(LocalPlayer) end)
-        if (hrp.Position - target.Position).Magnitude > 2 then
-            hrp.CFrame = target
-        end
-        hrp.AssemblyLinearVelocity = Vector3.zero
-        hrp.AssemblyAngularVelocity = Vector3.zero
-    end)
-end
-
 -- tap an ESP tag -> warp right behind that player
 function ESP.teleportTo(player, silent)
     local _, _, myHrp = getCharacterParts()
@@ -2238,7 +2207,6 @@ function ESP.teleportTo(player, silent)
     myHrp.CFrame = target
     myHrp.AssemblyLinearVelocity = Vector3.zero
     myHrp.AssemblyAngularVelocity = Vector3.zero
-    tpHold(myHrp, target, 2.5)
     Speed.lastSafe = myHrp.Position
     if not silent then
         Toast.show("Teleported to " .. player.DisplayName, Theme.Accent2, 1.6)
