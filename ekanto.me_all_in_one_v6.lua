@@ -279,10 +279,10 @@ end
 
 local HOVER_SCALE = 1
 local HOVER_INFO = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-local SPRING_INFO = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local SPRING_INFO = TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local POP_INFO = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local ENTRY_START_SCALE = 0.97
-local ENTRY_INFO = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local ENTRY_INFO = TweenInfo.new(0.65, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 local PANEL_SIZE = UDim2.fromOffset(760, 470)
 local MINI_SIZE = UDim2.fromOffset(54, 54)
@@ -325,13 +325,13 @@ local SOUND_IDS = {
 -- ============================================================
 -- 3. CONFIG & RUNTIME STATE
 -- ============================================================
-local TOGGLE_KEYS = { "fly", "godMode", "invisible", "esp", "aura", "optimizer", "noFog", "fullBright",
+local TOGGLE_KEYS = { "motionFx", "fly", "godMode", "invisible", "esp", "aura", "optimizer", "noFog", "fullBright",
     "noclip", "antiAfk", "espInfo", "espUsername", "espBox", "aimLock", "aimHead", "aimNpc", "aimFire",
     "aimPredict", "aimWallCheck", "aimPerfect", "netSleep", "speedLegacy", "smartHop", "auraPlayers", "fallRescue",
     "teamCheck", "fovCircle", "hitbox", "autoClick", "freecam", "autoJump", "antiFling",
     "mm2Roles", "mm2Notify", "mm2Coins", "mm2GunRadar", "espTp", "espTracers", "infJump",
     "waterWalk", "seaBeast", "autoChest", "dangerGuard" }
-local PASSIVE_RESTORE = { godMode = true, invisible = true, esp = true,
+local PASSIVE_RESTORE = { motionFx = true, godMode = true, invisible = true, esp = true,
     optimizer = true, noFog = true, fullBright = true, antiAfk = true, espInfo = true,
     espUsername = true, espBox = true, aimLock = true, aimHead = true, aimNpc = true, aimFire = true,
     aimWallCheck = true, aimPerfect = true,
@@ -344,7 +344,7 @@ local DEFAULT_CONFIG = {
     speed = SPEED_MIN, flySpeed = 50,
     fly = false, godMode = false, invisible = false, esp = false,
     aura = false, optimizer = false, noFog = false, fullBright = false,
-    noclip = false, antiAfk = false, espInfo = true,
+    noclip = false, antiAfk = false, espInfo = true, motionFx = true,
     espUsername = false, espBox = false, espDistance = 0,
     aimLock = false, aimFov = 30, aimSmooth = 4, aimHead = true, aimNpc = false, aimFire = false,
     aimRange = 200, aimPredict = true, aimWallCheck = false, aimPerfect = true,
@@ -704,12 +704,14 @@ end
 
 local function ripple(parent, accent)
     pcall(function()
-        local m = UserInputService:GetMouseLocation()
-        local rel = m - parent.AbsolutePosition
+        local inset = game:GetService("GuiService"):GetGuiInset()
+        local rel = UserInputService:GetMouseLocation() - inset - parent.AbsolutePosition
+        local abs = parent.AbsoluteSize
+        if abs.X <= 0 or abs.Y <= 0 then return end
         local size = math.max(parent.AbsoluteSize.X, parent.AbsoluteSize.Y) * 2.2
         local ring = create("Frame", {
             AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromOffset(rel.X, rel.Y),
+            Position = UDim2.fromScale(rel.X / abs.X, rel.Y / abs.Y),   -- fraction: survives UIScale
             Size = UDim2.fromOffset(8, 8),
             BackgroundColor3 = (accent and (themeMap(accent) or accent)) or Theme.Accent,
             BackgroundTransparency = 0.72,
@@ -4742,6 +4744,7 @@ end
 local Features = {}
 
 function Features.fly(on) Cfg.fly = on end
+function Features.motionFx(on) Cfg.motionFx = on end
 
 function Features.godMode(on)
     Cfg.godMode = on
@@ -5482,7 +5485,7 @@ function Toast.show(text, accent, duration)
                 ZIndex = 91,
             }, Toast.layer)
             addCorner(frame, 10)
-            addStroke(frame, Theme.Hairline, 1, 0.4)
+            addGradientBorder(frame, 1.6)
             local bar = create("Frame", {
                 AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0),
                 Size = UDim2.new(0, 3, 1, -16),
@@ -5662,15 +5665,21 @@ local function addHoverFX(obj, stroke, restTransparency)
     track(obj.MouseEnter:Connect(function()
         Sfx.play("hover")
         TweenService:Create(obj, HOVER_INFO, { BackgroundColor3 = Theme.Surface2 }):Play()
+        if not Cfg.liteUI then
+            local sc = obj:FindFirstChildOfClass("UIScale") or create("UIScale", { Scale = 1 }, obj)
+            TweenService:Create(sc, SPRING_INFO, { Scale = 1.018 }):Play()
+        end
         if stroke then
-            TweenService:Create(stroke, HOVER_INFO, { Transparency = 0, Color = Theme.Accent }):Play()
+            TweenService:Create(stroke, HOVER_INFO, { Transparency = 0, Color = Theme.Accent, Thickness = 2.2 }):Play()
         end
     end))
     track(obj.MouseLeave:Connect(function()
         TweenService:Create(obj, HOVER_INFO, { BackgroundColor3 = base }):Play()
+        local sc = obj:FindFirstChildOfClass("UIScale")
+        if sc then TweenService:Create(sc, HOVER_INFO, { Scale = 1 }):Play() end
         if stroke then
             TweenService:Create(stroke, HOVER_INFO, {
-                Transparency = restTransparency or 0.55,
+                Transparency = restTransparency or 0.55, Thickness = 1,
                 Color = baseStroke or Theme.Hairline }):Play()
         end
     end))
@@ -6038,6 +6047,552 @@ local function applyConfigToUI()
     end
 end
 
+-- ---------- Panel FX: halo, comets, sparks, shine sweep, click shockwaves ----------
+-- A separate function so buildMain gains no extra locals. Everything hides when Cfg.liteUI is on.
+function UI.panelFx(main, body, uiScale, loopName)
+    local rng = Random.new()
+    local function box(parent, props)
+        props.BorderSizePixel = 0
+        props.Active = false
+        return create("Frame", props, parent)
+    end
+
+    local halo = {}
+    for i, spec in ipairs({ { 4, 3, 0.55 }, { 12, 6, 0.82 }, { 24, 10, 0.93 } }) do
+        local f = box(main, {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.new(1, spec[1], 1, spec[1]), BackgroundTransparency = 1, ZIndex = 1,
+        })
+        addCorner(f, 14 + i * 5)
+        local st = addStroke(f, Theme.White, spec[2], spec[3])
+        table.insert(animatedGradients, create("UIGradient", { Color = neonGradient() }, st))
+        halo[i] = { frame = f, stroke = st, rest = spec[3] }
+    end
+
+    local comets = {}
+    for c = 0, 1 do
+        for i = 0, 9 do
+            local d = box(main, {
+                AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(8 - i * 0.6, 8 - i * 0.6),
+                BackgroundColor3 = c == 0 and Theme.Accent or Theme.Accent2,
+                BackgroundTransparency = i * 0.095, ZIndex = 30,
+            })
+            addCorner(d, 999)
+            comets[#comets + 1] = { dot = d, offset = c * 0.5 - i * 0.008 }
+        end
+    end
+
+    local sparks = {}
+    for i = 1, 36 do
+        local size = rng:NextInteger(2, 5)
+        local d = box(body, {
+            Size = UDim2.fromOffset(size, size),
+            BackgroundColor3 = i % 2 == 0 and Theme.Accent or Theme.Accent2, ZIndex = 2,
+        })
+        addCorner(d, 999)
+        sparks[i] = { dot = d, x = rng:NextNumber(), y = rng:NextNumber(),
+            v = rng:NextNumber(0.04, 0.14), phase = rng:NextNumber(0, 6.28) }
+    end
+
+    local shine = box(body, {
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.White,
+        BackgroundTransparency = 0.88, ZIndex = 40,
+    })
+    local shineGrad = create("UIGradient", {
+        Rotation = 20, Offset = Vector2.new(-1, 0),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.42, 1),
+            NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(0.58, 1),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+    }, shine)
+
+    local function shockwave(x, y, size, color)
+        local ring = box(body, {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y),
+            Size = UDim2.fromOffset(6, 6), BackgroundTransparency = 1, ZIndex = 41,
+        })
+        addCorner(ring, 999)
+        local st = addStroke(ring, color, 3, 0.1)
+        local info = TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+        local tw = TweenService:Create(ring, info, { Size = UDim2.fromOffset(size, size) })
+        TweenService:Create(st, info, { Transparency = 1, Thickness = 0.5 }):Play()
+        tw.Completed:Connect(function() ring:Destroy() end)
+        tw:Play()
+    end
+
+    track(UserInputService.InputBegan:Connect(function(input)
+        if Cfg.liteUI or not main.Parent or not main.Visible or Runtime.minimized then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1
+            and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local pos = Vector2.new(input.Position.X, input.Position.Y)
+        local rel = pos - body.AbsolutePosition
+        local size = body.AbsoluteSize
+        if rel.X < 0 or rel.Y < 0 or rel.X > size.X or rel.Y > size.Y then return end
+        shockwave(rel.X / size.X, rel.Y / size.Y, 90, Theme.Accent)
+        shockwave(rel.X / size.X, rel.Y / size.Y, 46, Theme.Accent2)
+    end))
+
+    -- point at fraction u (0..1) around the panel edge
+    local function edge(u, w, h)
+        local d = (u % 1) * 2 * (w + h)
+        if d < w then return d, 0 end
+        d -= w
+        if d < h then return w, d end
+        d -= h
+        if d < w then return w - d, h end
+        return 0, h - (d - w)
+    end
+
+    local t, wasVisible = 0, false
+    Loop.register(loopName or "Panel FX", function(dt)
+        if not main.Parent then return end
+        local on = not Cfg.liteUI and not Runtime.minimized and main.Visible
+        for _, h in ipairs(halo) do h.frame.Visible = on end
+        for _, c in ipairs(comets) do c.dot.Visible = on end
+        for _, p in ipairs(sparks) do p.dot.Visible = on end
+        shine.Visible = on
+        if on and not wasVisible then
+            shockwave(0.5, 0.5, 700, Theme.Accent)
+            shockwave(0.5, 0.5, 460, Theme.Accent2)
+        end
+        wasVisible = on
+        if not on then return end
+        t += dt
+        local beat = 0.5 + 0.5 * math.sin(t * 3.2)
+        for i, h in ipairs(halo) do
+            h.stroke.Transparency = math.clamp(h.rest - 0.12 * beat * i / 2, 0, 1)
+        end
+        local w, ht = main.Size.X.Offset, main.Size.Y.Offset
+        for _, c in ipairs(comets) do
+            local x, y = edge(t * 0.16 + c.offset, w, ht)
+            c.dot.Position = UDim2.fromOffset(x, y)
+        end
+        for _, p in ipairs(sparks) do
+            p.y -= p.v * dt
+            if p.y < -0.02 then p.y, p.x = 1.02, rng:NextNumber() end
+            p.dot.Position = UDim2.fromScale(p.x + 0.02 * math.sin(t * 1.4 + p.phase), p.y)
+            p.dot.BackgroundTransparency = 0.35 + 0.5 * math.abs(math.sin(t * 2 + p.phase))
+        end
+        shineGrad.Offset = Vector2.new(math.min((t % 3.5) / 1.1, 1) * 2 - 1, 0)
+    end, { keep = true })
+end
+
+-- Tab title "decodes" into place
+function UI.scramble(label, final)
+    if Cfg.liteUI then return end
+    UI.scrambleToken = (UI.scrambleToken or 0) + 1
+    local mine = UI.scrambleToken
+    local glyphs = "#%&*+=?<>/0123456789"
+    task.spawn(function()
+        for shown = 0, #final do
+            if mine ~= UI.scrambleToken or not label.Parent then return end
+            local out = string.sub(final, 1, shown)
+            for _ = shown + 1, #final do
+                local k = math.random(1, #glyphs)
+                out = out .. string.sub(glyphs, k, k)
+            end
+            label.Text = out
+            task.wait(0.035)
+        end
+    end)
+end
+
+-- ---------- Key panel extras: glyph rain, title glitch ----------
+function UI.gateFx(frame, title)
+    if Cfg.liteUI then return end
+    local rng = Random.new()
+    local function tag(o)
+        o:SetAttribute("NoTheme", true); o:SetAttribute("NoFont", true); o:SetAttribute("NoBoost", true)
+        return o
+    end
+    local clip = create("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+        ClipsDescendants = true, Active = false, ZIndex = 1,
+    }, frame)
+    local glyphs = "01ABCDEF#$%&*<>"
+    local function column()
+        local out = {}
+        for i = 1, 14 do
+            local k = rng:NextInteger(1, #glyphs)
+            out[i] = string.sub(glyphs, k, k)
+        end
+        return table.concat(out, "\n")
+    end
+    local rain = {}
+    for i = 1, 18 do
+        local l = tag(create("TextLabel", {
+            Size = UDim2.fromOffset(16, 190), BackgroundTransparency = 1, Text = column(),
+            Font = Enum.Font.Code, TextSize = 12, TextColor3 = Theme.Accent,
+            TextTransparency = 0.45, ZIndex = 1,
+        }, clip))
+        create("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(1, 0.2) }, l)
+        rain[i] = { label = l, x = (i - 0.5) / 18, y = rng:NextNumber(-0.5, 1), v = rng:NextNumber(0.15, 0.45) }
+    end
+    local ghosts = {}
+    for i, color in ipairs({ Color3.fromRGB(255, 40, 80), Color3.fromRGB(40, 230, 255) }) do
+        ghosts[i] = tag(create("TextLabel", {
+            Position = title.Position, Size = title.Size, BackgroundTransparency = 1, Text = title.Text,
+            Font = title.Font, TextSize = title.TextSize, TextColor3 = color,
+            TextTransparency = 1, ZIndex = 2,
+        }, frame))
+    end
+    local base, t = title.Position, 0
+    Loop.register("Gate Rain", function(dt)
+        if not frame.Parent then return end
+        t += dt
+        for _, c in ipairs(rain) do
+            c.y += c.v * dt
+            if c.y > 1 then c.y = -0.45; c.label.Text = column() end
+            c.label.Position = UDim2.new(c.x, -8, c.y, 0)
+        end
+        local glitch = (t % 2.2) < 0.16
+        for i, g in ipairs(ghosts) do
+            local dir = i == 1 and -1 or 1
+            g.TextTransparency = glitch and 0.25 or 1
+            g.Position = base + UDim2.fromOffset(dir * rng:NextInteger(2, 6), rng:NextInteger(-2, 2))
+        end
+        title.Position = glitch and (base + UDim2.fromOffset(rng:NextInteger(-3, 3), 0)) or base
+    end, { keep = true })
+end
+
+-- Full-screen flash with rings and a big caption (verify success / failure)
+function UI.flash(color, caption)
+    if Cfg.liteUI or not ScreenGui then return end
+    local veil = create("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = color, BackgroundTransparency = 0.55,
+        BorderSizePixel = 0, Active = false, ZIndex = 200,
+    }, ScreenGui)
+    local out = TweenInfo.new(0.8, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    TweenService:Create(veil, out, { BackgroundTransparency = 1 }):Play()
+    for i = 1, 3 do
+        local ring = create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 201,
+        }, veil)
+        addCorner(ring, 999)
+        local st = addStroke(ring, color, 8 - i * 2, 0)
+        TweenService:Create(ring, out, { Size = UDim2.fromOffset(i * 420, i * 420) }):Play()
+        TweenService:Create(st, out, { Transparency = 1 }):Play()
+    end
+    local text = create("TextLabel", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.new(1, 0, 0, 60), BackgroundTransparency = 1, Text = caption,
+        TextSize = 40, TextColor3 = Theme.White, TextStrokeTransparency = 0.2, ZIndex = 202,
+    }, veil)
+    TweenService:Create(text, out, { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+    task.delay(0.85, function() veil:Destroy() end)
+end
+
+-- ---------- Motion FX: fly / run poses, trails, sparks, speed lines, FOV kick ----------
+-- All of it is client-side: poses are procedural Motor6D.Transform writes (no animation asset IDs),
+-- so other players do not see them. Works with R6 and R15 joint names.
+function UI.motionFx()
+    if UI.motionReady then return end
+    UI.motionReady = true
+    local rad = math.rad
+    local JOINTS = {
+        Root = "root", RootJoint = "root", Neck = "neck",
+        RightShoulder = "ra", ["Right Shoulder"] = "ra", LeftShoulder = "la", ["Left Shoulder"] = "la",
+        RightHip = "rl", ["Right Hip"] = "rl", LeftHip = "ll", ["Left Hip"] = "ll",
+        RightElbow = "re", LeftElbow = "le", RightKnee = "rk", LeftKnee = "lk", Waist = "waist",
+    }
+    local LIMBS = { "RightHand", "LeftHand", "RightFoot", "LeftFoot",
+        "Right Arm", "Left Arm", "Right Leg", "Left Leg" }
+    local char, joints, made, trails, sparks = nil, {}, {}, {}, nil
+    local flyW, runW, dashW, t, fovAdd, wasFly = 0, 0, 0, 0, 0, false
+    local fovSet = nil   -- last FOV written here; if someone else changed it, our offset is already gone
+
+    local watch, dirtyAt, stride = {}, nil, 0
+    local airW, airT, land, bank, lastYaw = 0, 0, 0, 0, nil
+    -- one leg over one stride: { hip, knee } in degrees, evenly spaced, looping
+    local STRIDE = { { 52, -18 }, { 14, -40 }, { -42, -16 }, { -30, -118 }, { 22, -125 }, { 70, -55 } }
+    local function sample(p, i)
+        local n = #STRIDE
+        local f = (p % 1) * n
+        local k = math.floor(f)
+        local u = f - k
+        local function at(o) return STRIDE[(k + o) % n + 1][i] end
+        local a, b, c, d = at(-1), at(0), at(1), at(2)
+        -- Catmull-Rom keeps the speed continuous through every key
+        return 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u
+            + (3 * b - a - 3 * c + d) * u * u * u)
+    end
+    local function clear()
+        for _, con in ipairs(watch) do con:Disconnect() end
+        watch = {}
+        for _, o in ipairs(made) do pcall(function() o:Destroy() end) end
+        made, trails, sparks, joints = {}, {}, nil, {}
+    end
+
+    local function keep(o) made[#made + 1] = o return o end
+
+    local burst, deathShow   -- defined below
+
+    local function setup(c)
+        clear()
+        dirtyAt = nil
+        char = c
+        local hrp = c and c:FindFirstChild("HumanoidRootPart")
+        if not hrp then char = nil return end
+        -- an avatar change can swap limbs, joints or the Humanoid inside the SAME character model
+        local function changed(d)
+            if d:IsA("Motor6D") or d:IsA("AnimationConstraint") or d:IsA("BasePart") or d:IsA("Humanoid") then dirtyAt = os.clock() end
+        end
+        watch[#watch + 1] = c.DescendantAdded:Connect(changed)
+        watch[#watch + 1] = c.DescendantRemoving:Connect(function(d)
+            local h = c:FindFirstChildOfClass("Humanoid")
+            if h and h.Health > 0 then changed(d) end
+        end)
+        local hum = c:FindFirstChildOfClass("Humanoid")
+        local found, kind = 0, "none"
+        for _, d in ipairs(c:GetDescendants()) do
+            if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and JOINTS[d.Name] then
+                found, kind = found + 1, d.ClassName
+            end
+        end
+        local fixedOk, fixed = pcall(function() return workspace.UseFixedSimulation end)
+        Toast.show("Run FX: " .. found .. " joints (" .. kind .. "), FixedSim "
+            .. (fixedOk and tostring(fixed) or "unknown"), Theme.Accent2, 6)
+        if hum then
+            watch[#watch + 1] = hum.Died:Connect(function() deathShow(c) end)
+        end
+        for _, d in ipairs(c:GetDescendants()) do
+            if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and JOINTS[d.Name] then joints[JOINTS[d.Name]] = d end
+        end
+        for _, name in ipairs(LIMBS) do
+            local limb = c:FindFirstChild(name)
+            if limb then
+                local tip = -limb.Size.Y / 2
+                local a0 = keep(create("Attachment", { Position = Vector3.new(0, tip + 0.45, 0) }, limb))
+                local a1 = keep(create("Attachment", { Position = Vector3.new(0, tip - 0.15, 0) }, limb))
+                trails[#trails + 1] = keep(create("Trail", {
+                    Attachment0 = a0, Attachment1 = a1, Color = neonGradient(), Lifetime = 0.45,
+                    LightEmission = 1, FaceCamera = true, Enabled = false,
+                    Transparency = NumberSequence.new(0.1, 1), WidthScale = NumberSequence.new(1, 0),
+                }, limb))
+            end
+        end
+        sparks = keep(create("ParticleEmitter", {
+            Texture = "rbxasset://textures/particles/sparkles_main.dds",
+            Color = ColorSequence.new(Theme.Accent, Theme.Accent2), LightEmission = 1,
+            Lifetime = NumberRange.new(0.3, 0.7), Speed = NumberRange.new(1, 4),
+            SpreadAngle = Vector2.new(180, 180), Rate = 70, Enabled = false,
+            Size = NumberSequence.new(0.7, 0), Transparency = NumberSequence.new(0, 1),
+        }, hrp))
+    end
+
+    function burst(pos, color)
+        local ball = create("Part", {
+            Shape = Enum.PartType.Ball, Material = Enum.Material.ForceField, Color = color,
+            Size = Vector3.new(2, 2, 2), Anchored = true, CanCollide = false, CanQuery = false,
+            CanTouch = false, CastShadow = false, CFrame = CFrame.new(pos),
+        }, workspace.CurrentCamera)
+        local info = TweenInfo.new(0.55, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+        TweenService:Create(ball, info, { Size = Vector3.new(20, 20, 20), Transparency = 1 }):Play()
+        task.delay(0.6, function() ball:Destroy() end)
+    end
+
+    -- Death show. Your client usually still simulates your own parts when you die, so this launch
+    -- and spin is physics that CAN replicate to other players (joint poses and effects cannot).
+    function deathShow(c)
+        if not Cfg.motionFx then return end
+        local hrp = c:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            local at = hrp.Position
+            for i = 0, 2 do
+                task.delay(i * 0.14, function() burst(at, i == 1 and Theme.Accent2 or Theme.Accent) end)
+            end
+        end
+        local rng = Random.new()
+        local function spread(r) return Vector3.new(rng:NextNumber(-r, r), rng:NextNumber(-r, r), rng:NextNumber(-r, r)) end
+        task.spawn(function()
+            for step = 1, 5 do
+                for _, d in ipairs(c:GetDescendants()) do
+                    if d:IsA("BasePart") and not d.Anchored then
+                        if step == 1 then
+                            d.AssemblyLinearVelocity = Vector3.new(rng:NextNumber(-14, 14),
+                                rng:NextNumber(45, 60), rng:NextNumber(-14, 14))
+                        end
+                        d.AssemblyAngularVelocity = spread(22)
+                    end
+                end
+                task.wait(0.09)
+            end
+        end)
+    end
+
+    local layer = create("Frame", {
+        Name = "SpeedLines", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        BorderSizePixel = 0, Active = false, ZIndex = 1,
+    }, ScreenGui)
+    local lines = {}
+    for i = 1, 36 do
+        local a = (i / 36) * math.pi * 2
+        local f = create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = i % 2 == 0 and Theme.Accent2 or Theme.White,
+            BorderSizePixel = 0, Rotation = math.deg(a), Visible = false, Active = false,
+        }, layer)
+        create("UIGradient", { Transparency = NumberSequence.new(1, 0.25) }, f)
+        lines[i] = { f = f, a = a, phase = math.random() }
+    end
+
+    -- rotation expressed in the parent part's space, converted into the joint's own space (R6 and R15)
+    local function pose(key, rot, w)
+        local m = joints[key]
+        if not (m and m.Parent) then return end
+        local base
+        if m:IsA("Motor6D") then
+            base = m.C0
+        elseif m.Attachment0 then
+            base = m.Attachment0.CFrame -- AnimationConstraint has no C0
+        else
+            return
+        end
+        local frame = base - base.Position
+        m.Transform = m.Transform:Lerp(frame:Inverse() * rot * frame, w)
+    end
+
+    local conn
+    local function stop()
+        if conn then conn:Disconnect() conn = nil end
+        clear()
+        local cam = workspace.CurrentCamera
+        if cam and fovAdd ~= 0 then cam.FieldOfView -= fovAdd end
+        fovAdd = 0
+        UI.motionReady = false
+    end
+    ScreenGui.Destroying:Connect(stop)
+
+    -- Stepped runs after the Animator has written the joints, so these writes win for this frame
+    conn = RunService.Stepped:Connect(function(_, dt)
+        if not Runtime.alive then stop() return end
+        local c = LocalPlayer.Character
+        local hum = c and c:FindFirstChildOfClass("Humanoid")
+        local hrp = c and c:FindFirstChild("HumanoidRootPart")
+        if hrp and (c ~= char or (dirtyAt and os.clock() - dirtyAt > 0.4)) then setup(c) end
+        local on = Cfg.motionFx and hum and hrp and hum.Health > 0 and not hum.SeatPart
+        local vel = on and hrp.AssemblyLinearVelocity or Vector3.zero
+        local speed = vel.Magnitude
+        local flying = on and Cfg.fly or false
+        local state = on and hum:GetState()
+        local airborne = not flying and (state == Enum.HumanoidStateType.Jumping
+            or state == Enum.HumanoidStateType.Freefall)
+        local running = on and not flying and not airborne and hum.MoveDirection.Magnitude > 0.1
+            and Vector3.new(vel.X, 0, vel.Z).Magnitude > 8
+        local k = 1 - math.exp(-9 * dt)
+        flyW += ((flying and 1 or 0) - flyW) * k
+        runW += ((running and 1 or 0) - runW) * k
+        dashW += ((flying and math.clamp((speed - 5) / 25, 0, 1) or 0) - dashW) * k
+        t += dt
+
+        if on and flying and not wasFly then
+            burst(hrp.Position, Theme.Accent)
+            task.delay(0.12, function() burst(hrp.Position, Theme.Accent2) end)
+        end
+        wasFly = flying
+
+        if flyW > 0.02 then
+            local d, wave, flutter = dashW, math.sin(t * 2.6), math.sin(t * 14)
+            -- hover: arms spread and floating; dash: body flat, one fist forward
+            local function mix(hover, dash) return hover + (dash - hover) * d end
+            pose("root", CFrame.Angles(rad(mix(-4 + wave * 3, -76)), 0, rad(d * math.sin(t * 3) * 7)), flyW)
+            pose("neck", CFrame.Angles(rad(mix(6, 55)), 0, 0), flyW)
+            pose("ra", CFrame.Angles(rad(mix(10, 176)), 0, rad(mix(48 + wave * 9, 6))), flyW)
+            pose("la", CFrame.Angles(rad(mix(10, -18 + flutter * 3)), 0, rad(mix(-48 - wave * 9, -16))), flyW)
+            pose("rl", CFrame.Angles(rad(mix(22 + wave * 6, -4 + flutter * 7 * d)), 0, rad(3)), flyW)
+            pose("ll", CFrame.Angles(rad(mix(-8 - wave * 6, -10 - flutter * 7 * d)), 0, rad(-3)), flyW)
+        end
+        local function x(deg) return CFrame.Angles(rad(deg), 0, 0) end
+        -- lean into turns
+        local yaw = on and math.atan2(-hrp.CFrame.LookVector.X, -hrp.CFrame.LookVector.Z) or nil
+        local turn = 0
+        if yaw and lastYaw and dt > 0 then
+            turn = ((yaw - lastYaw + math.pi) % (math.pi * 2) - math.pi) / dt
+        end
+        lastYaw = yaw
+        bank += (math.clamp(turn * 0.06, -0.3, 0.3) - bank) * (1 - math.exp(-8 * dt))
+
+        if runW > 0.02 then
+            -- ninja sprint: deep lean, head up, both arms straight out behind, very fast legs
+            local flat = Vector3.new(vel.X, 0, vel.Z).Magnitude
+            stride += dt * math.clamp(flat * 0.14, 2.2, 3.6) -- strides per second
+            local beat = math.cos(stride * math.pi * 4)
+            local sw = math.sin(stride * math.pi * 2)
+            pose("root", CFrame.new(0, -0.35 - beat * 0.12, 0)
+                * CFrame.Angles(rad(-38), rad(sw * 3), bank), runW)
+            pose("waist", CFrame.Angles(rad(-16), rad(-sw * 4), bank * 0.4), runW)
+            pose("neck", CFrame.Angles(rad(48), 0, -bank * 0.6), runW)
+            -- hips are offset forward to cancel the root lean, so the feet stay under the body
+            pose("rl", x(32 + sample(stride, 1)), runW)
+            pose("rk", x(sample(stride, 2)), runW)
+            pose("ll", x(32 + sample(stride + 0.5, 1)), runW)
+            pose("lk", x(sample(stride + 0.5, 2)), runW)
+            pose("ra", CFrame.Angles(rad(-36 + beat * 3), 0, rad(3)), runW)
+            pose("la", CFrame.Angles(rad(-36 + beat * 3), 0, rad(-3)), runW)
+            pose("re", x(4), runW)
+            pose("le", x(4), runW)
+        end
+
+        -- short airtime (stairs, bumps) must not trigger the jump pose
+        if not airborne and airT > 0.25 then land = 1 end
+        airT = airborne and airT + dt or 0
+        airW += ((airT > 0.08 and 1 or 0) - airW) * (1 - math.exp(-16 * dt))
+        if airW > 0.02 then
+            -- ninja leap: arms stay swept back; knee tucked while rising, legs reach to land
+            local rise = math.clamp((vel.Y + 20) / 50, 0, 1)
+            local function mix(fall, up) return fall + (up - fall) * rise end
+            pose("root", x(mix(-18, -32)), airW)
+            pose("waist", x(mix(-6, -12)), airW)
+            pose("neck", x(mix(20, 38)), airW)
+            pose("rl", x(mix(62, 98)), airW); pose("rk", x(mix(-45, -125)), airW)
+            pose("ll", x(mix(28, 4)), airW); pose("lk", x(mix(-35, -70)), airW)
+            pose("ra", CFrame.Angles(rad(mix(-55, -42)), 0, rad(mix(8, 4))), airW)
+            pose("la", CFrame.Angles(rad(mix(-55, -42)), 0, rad(mix(-8, -4))), airW)
+            pose("re", x(mix(14, 4)), airW); pose("le", x(mix(14, 4)), airW)
+        end
+
+        -- landing: a quick crouch that springs back
+        land = math.max(0, land - dt / 0.22)
+        if on and not flying and not airborne and land > 0 then
+            local w = math.sin(land * math.pi)
+            pose("root", CFrame.new(0, -0.7, 0) * x(-30), w)
+            pose("neck", x(24), w)
+            pose("rl", x(62), w); pose("rk", x(-88), w)
+            pose("ll", x(18), w); pose("lk", x(-72), w)
+        end
+
+        local lively = Cfg.motionFx and not Cfg.liteUI and (flying or running or airW > 0.5)
+        for _, tr in ipairs(trails) do tr.Enabled = lively and speed > 6 end
+        if sparks then sparks.Enabled = lively and speed > 12 end
+
+        local rush = (Cfg.motionFx and not Cfg.liteUI) and math.clamp((speed - 24) / 80, 0, 1) or 0
+        local cam = workspace.CurrentCamera
+        if cam then
+            local want = (Cfg.motionFx and not Cfg.liteUI) and (dashW * 14 + runW * 7 + rush * 8) or 0
+            if math.abs(want) < 0.05 then want = 0 end
+            if fovSet and math.abs(cam.FieldOfView - fovSet) > 0.05 then fovAdd, fovSet = 0, nil end
+            if want ~= fovAdd then
+                local before = cam.FieldOfView
+                cam.FieldOfView = math.clamp(before - fovAdd + want, 1, 120)
+                fovAdd = cam.FieldOfView - (before - fovAdd)
+                fovSet = cam.FieldOfView
+            end
+            local half = cam.ViewportSize * 0.5
+            for _, l in ipairs(lines) do
+                l.f.Visible = rush > 0.02
+                if l.f.Visible then
+                    local q = (t * 2.4 + l.phase) % 1
+                    local reach = 0.62 + q * 0.4
+                    l.f.Position = UDim2.new(0.5, math.cos(l.a) * half.X * reach, 0.5, math.sin(l.a) * half.Y * reach)
+                    l.f.Size = UDim2.fromOffset(60 + 190 * rush * q, 2)
+                    l.f.BackgroundTransparency = 1 - rush * (1 - q * 0.6)
+                end
+            end
+        end
+    end)
+end
+
 local function buildMain()
     PanelSize = UDim2.fromOffset(Cfg.panelW or PANEL_SIZE.X.Offset, Cfg.panelH or PANEL_SIZE.Y.Offset)
     Main = create("Frame", {
@@ -6067,6 +6622,8 @@ local function buildMain()
     }, Main)
 
     local scale = create("UIScale", { Scale = ENTRY_START_SCALE * userScale() }, Main)
+    guard("Panel FX", nil, UI.panelFx, Main, body, scale)
+    guard("Motion FX", nil, UI.motionFx)
     TweenService:Create(scale, ENTRY_INFO, { Scale = userScale() }):Play()
     task.delay(ENTRY_INFO.Time + 0.2, function()
         if Main and Main.Parent then snapToPixel(Main) end
@@ -6351,6 +6908,7 @@ local function buildMain()
         if not tabs[name] then return end
         currentTab = name
         pageTitle.Text = name
+        UI.scramble(pageTitle, name)
         pageTitle.TextTransparency = 1
         pageTitle.Position = UDim2.fromOffset(16, 0)
         TweenService:Create(pageTitle, TweenInfo.new(0.38, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
@@ -6371,6 +6929,7 @@ local function buildMain()
             end
         end
         staggerIn(tabs[name].page.frame)
+        ripple(tabs[name].item, Theme.Accent2)
     end
 
     local function createTab(name)
@@ -6531,6 +7090,13 @@ local function buildMain()
         tip = "Flight is driven by real engine velocity with gravity cancelled every frame, so the hover is dead still and you collide properly with the world.",
         accent = Theme.Accent, rebind = "fly",
         callback = featureCallback("Fly Hack Mode", Features.fly),
+    })
+    createToggle(movePage, {
+        key = "motionFx", name = "Fly / Run Animations",
+        desc = "Flying, ninja run and jump poses, trails, speed lines, FOV kick",
+        tip = "Visual only and only on your screen: a floating hover and flat dash pose while flying, a ninja sprint and jump on the ground, neon trails, sparks, speed lines and a wider view at speed.",
+        accent = Theme.Accent2,
+        callback = featureCallback("Fly / Run Animations", Features.motionFx),
     })
     createSlider(movePage, {
         key = "flySpeed", name = "Fly Speed Control",
@@ -8869,7 +9435,8 @@ local function buildMain()
         else
             create("UIGradient", { Color = ColorSequence.new(Theme.Accent, Theme.Accent2), Rotation = 45 }, m)
         end
-        local stroke = addStroke(m, Theme.Accent, 1.5, 0)
+        local stroke = addStroke(m, Theme.White, 3, 0)
+        table.insert(animatedGradients, create("UIGradient", { Color = neonGradient() }, stroke))
         stroke.Transparency = 1
         MiniState.frame = m
         MiniState.bag = {}
@@ -9784,12 +10351,14 @@ local function buildGate()
                 end)
                 task.wait(0.3)
                 pcall(function() fadeOutAndDestroy(KeyFrame, 0.5) end)
+                pcall(UI.flash, Theme.Accent2, "ACCESS GRANTED")
                 pcall(buildMain)
             end)
         else
             attempts += 1
             statusLabel.TextColor3 = Theme.Red
             statusLabel.Text = "ACCESS DENIED // INVALID KEY [" .. attempts .. "]"
+            pcall(UI.flash, Theme.Red, "ACCESS DENIED")
             TweenService:Create(inputStroke, TweenInfo.new(0.1), { Color = Theme.Red, Transparency = 0 }):Play()
             task.spawn(function()
                 pcall(function()
@@ -9843,6 +10412,8 @@ local function buildGate()
 
     local kScale = create("UIScale", { Scale = ENTRY_START_SCALE * fit }, KeyFrame)
     TweenService:Create(kScale, ENTRY_INFO, { Scale = fit }):Play()
+    guard("Gate FX", nil, UI.panelFx, KeyFrame, KeyFrame, kScale, "Gate Panel FX")
+    guard("Gate FX", nil, UI.gateFx, KeyFrame, gateTitle)
 end
 
 -- ============================================================
