@@ -1452,6 +1452,8 @@ function Fly.destroyInstances() end
 function Fly.reset()
     Fly.vel = Vector3.zero
     Fly.phase = 0
+    Fly.tilt = 0
+    Fly.heading = nil
 end
 
 function Fly.enable(hrp, hum)
@@ -1498,13 +1500,20 @@ function Fly.step(hrp, hum, dt)
 
     local move = Fly.vel * (1 - blend) * dt
 
-    local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
     local pos = hrp.Position + move
-    if flatLook.Magnitude > 0.01 then
-        hrp.CFrame = CFrame.lookAt(pos, pos + flatLook.Unit)
-    elseif move.Magnitude > 0 then
-        local rot = (hrp.CFrame - hrp.Position).Rotation
-        hrp.CFrame = CFrame.new(pos) * rot
+    -- turn with the camera only while moving, so a hovering character can be viewed from any side
+    local source = hrp.CFrame.LookVector
+    if Vector3.new(target.X, 0, target.Z).Magnitude > 0.01 then
+        source = cam.CFrame.LookVector
+    elseif Fly.heading then
+        source = Fly.heading
+    end
+    local flat = Vector3.new(source.X, 0, source.Z)
+    if flat.Magnitude > 0.01 then Fly.heading = flat.Unit end
+    if Fly.heading then
+        -- HumanoidRootPart rotation replicates, so other players see the flat dash lean
+        Fly.tilt = Cfg.motionFx and math.clamp((Fly.vel.Magnitude - 5) / 25, 0, 1) or 0
+        hrp.CFrame = CFrame.lookAt(pos, pos + Fly.heading) * CFrame.Angles(math.rad(-76 * Fly.tilt), 0, 0)
     end
 end
 
@@ -1517,6 +1526,8 @@ function Fly.disable()
         if hum.Health > 0 then hum:ChangeState(Enum.HumanoidStateType.Freefall) end
     end
     if hrp then
+        local look = hrp.CFrame.UpVector * Vector3.new(1, 0, 1) + hrp.CFrame.LookVector * Vector3.new(1, 0, 1)
+        if look.Magnitude > 0.01 then hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + look.Unit) end
         hrp.AssemblyLinearVelocity = Vector3.zero
         if carry.Magnitude > 0.5 then
             task.spawn(function()
@@ -6345,15 +6356,6 @@ function UI.motionFx()
             if h and h.Health > 0 then changed(d) end
         end)
         local hum = c:FindFirstChildOfClass("Humanoid")
-        local found, kind = 0, "none"
-        for _, d in ipairs(c:GetDescendants()) do
-            if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and JOINTS[d.Name] then
-                found, kind = found + 1, d.ClassName
-            end
-        end
-        local fixedOk, fixed = pcall(function() return workspace.UseFixedSimulation end)
-        Toast.show("Run FX: " .. found .. " joints (" .. kind .. "), FixedSim "
-            .. (fixedOk and tostring(fixed) or "unknown"), Theme.Accent2, 6)
         if hum then
             watch[#watch + 1] = hum.Died:Connect(function() deathShow(c) end)
         end
@@ -6496,7 +6498,7 @@ function UI.motionFx()
             local d, wave, flutter = dashW, math.sin(t * 2.6), math.sin(t * 14)
             -- hover: arms spread and floating; dash: body flat, one fist forward
             local function mix(hover, dash) return hover + (dash - hover) * d end
-            pose("root", CFrame.Angles(rad(mix(-4 + wave * 3, -76)), 0, rad(d * math.sin(t * 3) * 7)), flyW)
+            pose("root", CFrame.Angles(rad(mix(-4 + wave * 3, -76) + 76 * (Fly.tilt or 0)), 0, rad(d * math.sin(t * 3) * 7)), flyW)
             pose("neck", CFrame.Angles(rad(mix(6, 55)), 0, 0), flyW)
             pose("ra", CFrame.Angles(rad(mix(10, 176)), 0, rad(mix(48 + wave * 9, 6))), flyW)
             pose("la", CFrame.Angles(rad(mix(10, -18 + flutter * 3)), 0, rad(mix(-48 - wave * 9, -16))), flyW)
