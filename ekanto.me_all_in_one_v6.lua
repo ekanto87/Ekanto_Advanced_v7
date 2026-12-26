@@ -40,7 +40,7 @@ local function checkKey(input)
     end
     return bit32.bxor(h, KEY_MASK) == KEY_HASH
 end
-local KEY_REMEMBER_SECONDS = 3600
+local KEY_REMEMBER_SECONDS = 0
 local GUI_NAME = "EkantoCyberPanel"
 local CONFIG_FILE = "EkantoConfig.json"
 local GAME_CONFIG_FILE = "EkantoConfig_" .. tostring(game.PlaceId) .. ".json"
@@ -703,6 +703,7 @@ local function measureText(text, size, maxWidth)
 end
 
 local function ripple(parent, accent)
+    do return end -- click flash disabled
     pcall(function()
         local inset = game:GetService("GuiService"):GetGuiInset()
         local rel = UserInputService:GetMouseLocation() - inset - parent.AbsolutePosition
@@ -1052,6 +1053,7 @@ local function applyConfigData(data)
     if type(data.uiScale) == "number" then Cfg.uiScale = math.clamp(math.floor(data.uiScale + 0.5), 70, 140) end
     if type(data.toasts) == "boolean" then Cfg.toasts = data.toasts end
     if type(data.hud) == "boolean" then Cfg.hud = data.hud end
+    if data.panelStyle == "Manga" or data.panelStyle == "Comic" then Cfg.panelStyle = data.panelStyle end
     if type(data.font) == "string" then
         for _, f in ipairs(FONT_PRESETS) do
             if f.name == data.font then Cfg.font = f.name end
@@ -2203,6 +2205,41 @@ function ESP.colorFor(player)
     return Theme.Red
 end
 -- tap an ESP tag -> warp right behind that player
+function UI.tpFx(from, to)
+    if Cfg.liteUI then return end
+    local cam = workspace.CurrentCamera
+    local function part(shape, cf, size, color, goal, secs)
+        local o = create("Part", { Shape = shape, Material = Enum.Material.Neon, Color = color, Size = size,
+            CFrame = cf, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+            CastShadow = false, Transparency = 0.25 }, cam)
+        goal.Transparency = 1
+        TweenService:Create(o, TweenInfo.new(secs, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), goal):Play()
+        task.delay(secs + 0.05, function() o:Destroy() end)
+    end
+    local upright = CFrame.Angles(0, 0, math.rad(90))
+    for i, at in ipairs({ from, to }) do
+        local color = i == 1 and Theme.Accent or Theme.Accent2
+        part(Enum.PartType.Ball, CFrame.new(at), Vector3.new(2, 2, 2), color, { Size = Vector3.new(15, 15, 15) }, 0.5)
+        part(Enum.PartType.Cylinder, CFrame.new(at) * upright, Vector3.new(70, 2.6, 2.6), color,
+            { Size = Vector3.new(120, 0.1, 0.1) }, 0.65)
+        for r = 0, 2 do
+            task.delay(r * 0.11, function()
+                part(Enum.PartType.Cylinder, CFrame.new(at - Vector3.new(0, 2.6 - r * 1.8, 0)) * upright,
+                    Vector3.new(0.15, 3, 3), color, { Size = Vector3.new(0.05, 22 - r * 4, 22 - r * 4) }, 0.55)
+            end)
+        end
+    end
+    local span = (to - from).Magnitude
+    if span > 1 then
+        part(Enum.PartType.Block, CFrame.lookAt((from + to) / 2, to), Vector3.new(0.7, 0.7, span), Theme.Accent,
+            { Size = Vector3.new(0.02, 0.02, span) }, 0.6)
+    end
+    local veil = create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent2,
+        BackgroundTransparency = 0.6, BorderSizePixel = 0, Active = false, ZIndex = 300 }, ScreenGui)
+    TweenService:Create(veil, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
+    task.delay(0.45, function() veil:Destroy() end)
+end
+
 function ESP.teleportTo(player, silent)
     local _, _, myHrp = getCharacterParts()
     local char = player.Character
@@ -2215,7 +2252,12 @@ function ESP.teleportTo(player, silent)
         Toast.show(player.DisplayName .. " has no character", Theme.Red, 2)
         return
     end
-    local target = hrp.CFrame * CFrame.new(0, 2.4, 3.6)
+    -- lead a moving target a little, land behind them and face them
+    local aimed = hrp.CFrame + hrp.AssemblyLinearVelocity * 0.12
+    local spot = (aimed * CFrame.new(0, 2.4, 3.6)).Position
+    local target = CFrame.lookAt(spot, Vector3.new(aimed.Position.X, spot.Y, aimed.Position.Z))
+    local from = myHrp.Position
+    if not silent then task.spawn(pcall, UI.tpFx, from, spot) end
     pcall(function() myHrp:SetNetworkOwner(LocalPlayer) end)
     myHrp.CFrame = target
     myHrp.AssemblyLinearVelocity = Vector3.zero
@@ -2358,7 +2400,37 @@ function ESP.buildTag(player, char)
     tpBtn.MouseButton1Down:Connect(function() tpTween(tpScale, { Scale = 0.93 }) end)
     tpBtn.MouseButton1Up:Connect(function() tpTween(tpScale, { Scale = hovering and 1.07 or 1 }) end)
 
+    tpBtn.Size = UDim2.fromOffset(116, 22)
+    tpText.TextSize = 10
+    tpStroke.Thickness = 2
+    tpStroke.Transparency = 0
+    local rimGrad = create("UIGradient", { Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.5, Theme.Accent),
+        ColorSequenceKeypoint.new(1, WHITE) }) }, tpStroke)
+    TweenService:Create(rimGrad, TweenInfo.new(1.4, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1),
+        { Rotation = 360 }):Play()
+    TweenService:Create(tpStroke, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+        { Thickness = 3.4 }):Play()
+    local shine = create("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0),
+        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.35, 1),
+            NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(0.65, 1),
+            NumberSequenceKeypoint.new(1, 1) }) },
+        create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0,
+            Active = false, ZIndex = 21 }, tpBtn))
+    addCorner(shine.Parent, 11)
+    TweenService:Create(shine, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 0.7),
+        { Offset = Vector2.new(1, 0) }):Play()
+
     tpBtn.Parent = gui
+    task.spawn(function()
+        while tpBtn.Parent do
+            local _, _, mine = getCharacterParts()
+            local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+            tpText.Text = (mine and root) and ("TELEPORT " .. math.floor((root.Position - mine.Position).Magnitude) .. "m")
+                or "TELEPORT"
+            task.wait(0.25)
+        end
+    end)
 
     tpBtn.MouseButton1Click:Connect(function()
         if not Cfg.espTp then return end
@@ -5308,14 +5380,23 @@ local function staggerIn(holder)
     end
     table.sort(items, function(a, b) return (a.LayoutOrder or 0) < (b.LayoutOrder or 0) end)
     for i, card in ipairs(items) do
-        local s = card:FindFirstChildOfClass("UIScale")
-        if not s then s = create("UIScale", { Scale = 1 }, card) end
-        s.Scale = 0.94
-        task.delay((i - 1) * 0.03, function()
-            if card.Parent then
-                TweenService:Create(s, SPRING_INFO, { Scale = 1 }):Play()
-            end
-        end)
+        local sc = card:FindFirstChildOfClass("UIScale")
+        if not sc then sc = create("UIScale", { Scale = 1 }, card) end
+        if Cfg.liteUI then
+            sc.Scale = 1
+        else
+            sc.Scale = 0.82
+            task.delay(math.min(i - 1, 14) * 0.045, function()
+                if not card.Parent then return end
+                TweenService:Create(sc, SPRING_INFO, { Scale = 1 }):Play()
+                local st = card:FindFirstChildOfClass("UIStroke")
+                if st then
+                    st.Color, st.Transparency, st.Thickness = Theme.Accent, 0, 2.5
+                    TweenService:Create(st, TweenInfo.new(0.7, Enum.EasingStyle.Quad),
+                        { Color = Theme.Hairline, Transparency = 0.55, Thickness = 1 }):Play()
+                end
+            end)
+        end
     end
 end
 
@@ -5670,12 +5751,50 @@ function Tooltip.attach(obj, text)
     track(obj.MouseLeave:Connect(Tooltip.hide))
 end
 
+function UI.navIntro(main)
+    local side = not Cfg.liteUI and main and main:FindFirstChild("Sidebar", true)
+    local list = side and side:FindFirstChildOfClass("ScrollingFrame")
+    if not list then return end
+    local items = {}
+    for _, c in ipairs(list:GetChildren()) do
+        if c:IsA("GuiObject") then table.insert(items, c) end
+    end
+    table.sort(items, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
+    for i, item in ipairs(items) do
+        local sc = item:FindFirstChildOfClass("UIScale") or create("UIScale", { Scale = 1 }, item)
+        sc.Scale = 0
+        task.delay(0.15 + i * 0.07, function()
+            if item.Parent then TweenService:Create(sc, SPRING_INFO, { Scale = 1 }):Play() end
+        end)
+    end
+end
+
+function UI.sheen(obj)
+    if Cfg.liteUI or obj:FindFirstChildOfClass("UIListLayout") or obj:FindFirstChildOfClass("UIGridLayout") then return end
+    local band = create("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.White,
+        BackgroundTransparency = 0.86, BorderSizePixel = 0, Active = false, ZIndex = 2,
+    }, obj)
+    addCorner(band, 11)
+    local grad = create("UIGradient", {
+        Rotation = 18, Offset = Vector2.new(-1, 0),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.35, 1),
+            NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(0.65, 1),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+    }, band)
+    TweenService:Create(grad, TweenInfo.new(0.6, Enum.EasingStyle.Sine), { Offset = Vector2.new(1, 0) }):Play()
+    task.delay(0.65, function() band:Destroy() end)
+end
+
 local function addHoverFX(obj, stroke, restTransparency)
     local base = obj.BackgroundColor3
     local baseStroke = stroke and stroke.Color or nil
     track(obj.MouseEnter:Connect(function()
         Sfx.play("hover")
         TweenService:Create(obj, HOVER_INFO, { BackgroundColor3 = Theme.Surface2 }):Play()
+        UI.sheen(obj)
         if not Cfg.liteUI then
             local sc = obj:FindFirstChildOfClass("UIScale") or create("UIScale", { Scale = 1 }, obj)
             TweenService:Create(sc, SPRING_INFO, { Scale = 1.018 }):Play()
@@ -5921,6 +6040,10 @@ local function createToggle(page, spec)
     local pulseToken = 0
 
     local function render()
+        if not Cfg.liteUI then
+            TweenService:Create(sKnob, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true),
+                { Size = UDim2.new(0, 28, 0, 17) }):Play()
+        end
         if on then
             TweenService:Create(sKnob, SPRING_INFO, { Position = UDim2.new(1, -24, 0.5, 0), BackgroundColor3 = Theme.White }):Play()
             TweenService:Create(switch, SPRING_INFO, { BackgroundColor3 = Theme.OnAccent }):Play()
@@ -6131,18 +6254,6 @@ function UI.panelFx(main, body, uiScale, loopName)
         tw.Completed:Connect(function() ring:Destroy() end)
         tw:Play()
     end
-
-    track(UserInputService.InputBegan:Connect(function(input)
-        if Cfg.liteUI or not main.Parent or not main.Visible or Runtime.minimized then return end
-        if input.UserInputType ~= Enum.UserInputType.MouseButton1
-            and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        local pos = Vector2.new(input.Position.X, input.Position.Y)
-        local rel = pos - body.AbsolutePosition
-        local size = body.AbsoluteSize
-        if rel.X < 0 or rel.Y < 0 or rel.X > size.X or rel.Y > size.Y then return end
-        shockwave(rel.X / size.X, rel.Y / size.Y, 90, Theme.Accent)
-        shockwave(rel.X / size.X, rel.Y / size.Y, 46, Theme.Accent2)
-    end))
 
     -- point at fraction u (0..1) around the panel edge
     local function edge(u, w, h)
@@ -6595,6 +6706,565 @@ function UI.motionFx()
     end)
 end
 
+-- Extra motion. All on UI.* so the main chunk gains no locals. Cfg.liteUI turns it off.
+function UI.fxDot(parent, size, color, pos, z)
+    local d = create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, Size = UDim2.fromOffset(size, size),
+        BackgroundColor3 = color, BorderSizePixel = 0, Active = false, ZIndex = z,
+    }, parent)
+    addCorner(d, 999)
+    return d
+end
+
+function UI.fxTween(inst, secs, style, props, dir, delay)
+    local t = TweenService:Create(inst, TweenInfo.new(secs, style,
+        dir or Enum.EasingDirection.Out, 0, false, delay or 0), props)
+    t:Play()
+    return t
+end
+
+-- embers that drift up through a panel for as long as it exists
+function UI.embers(frame)
+    if Cfg.liteUI or not frame then return end
+    local rng = Random.new()
+    for i = 1, 22 do
+        local d = UI.fxDot(frame, rng:NextInteger(2, 4), i % 2 == 0 and Theme.Accent or Theme.Accent2,
+            UDim2.fromScale(rng:NextNumber(), 1), 2)
+        d.BackgroundTransparency = 1
+        task.spawn(function()
+            task.wait(rng:NextNumber(0, 3))
+            while d.Parent and frame.Parent and Runtime.alive do
+                local x, secs = rng:NextNumber(0.03, 0.97), rng:NextNumber(2.2, 4.5)
+                d.Position, d.BackgroundTransparency = UDim2.fromScale(x, 0.98), 0.25
+                UI.fxTween(d, secs, Enum.EasingStyle.Sine, {
+                    Position = UDim2.fromScale(math.clamp(x + rng:NextNumber(-0.12, 0.12), 0.02, 0.98), 0.04),
+                    BackgroundTransparency = 1 })
+                task.wait(secs)
+            end
+        end)
+    end
+end
+
+-- diagonal light bar that wipes across the page on every tab change
+function UI.sweep(host)
+    if Cfg.liteUI or not host then return end
+    for i, w in ipairs({ 46, 12 }) do
+        local bar = create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(-0.2, 0.5),
+            Size = UDim2.new(0, w, 1.6, 0), Rotation = 18, BackgroundColor3 = i == 1 and Theme.Accent or Theme.White,
+            BackgroundTransparency = 0.7, BorderSizePixel = 0, Active = false, ZIndex = 40,
+        }, host)
+        UI.fxTween(bar, 0.55, Enum.EasingStyle.Quart,
+            { Position = UDim2.fromScale(1.2, 0.5), BackgroundTransparency = 1 },
+            Enum.EasingDirection.InOut, (i - 1) * 0.07)
+        task.delay(0.75, function() bar:Destroy() end)
+    end
+end
+
+-- key-accepted overlay: dots gather into a spinning circle, burst outward, then the title rises
+function UI.unlockBoom()
+    if Cfg.liteUI or not ScreenGui then return end
+    local mid = UDim2.fromScale(0.5, 0.5)
+    local layer = create("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1, BorderSizePixel = 0, Active = false, ZIndex = 500,
+    }, ScreenGui)
+
+    -- arcs: a stroke with a see-through gradient, turned every frame
+    local arcs = {}
+    for i = 1, 3 do
+        local ring = UI.fxDot(layer, 10, Theme.White, mid, 501)
+        ring.BackgroundTransparency = 1
+        local stroke = addStroke(ring, Theme.White, 5 - i, 0)
+        local grad = addGradient(stroke, i == 2 and Theme.Accent2 or Theme.Accent, Theme.Accent2, 0)
+        grad.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.45, 0.15),
+            NumberSequenceKeypoint.new(0.7, 1), NumberSequenceKeypoint.new(1, 1),
+        })
+        arcs[i] = { ring = ring, stroke = stroke, grad = grad, offset = (i - 2) * 24, dir = i == 2 and -1 or 1 }
+    end
+
+    local orbit = {}
+    for ringNo, count in ipairs({ 24, 14 }) do
+        for i = 1, count do
+            local d = UI.fxDot(layer, ringNo == 1 and 7 or 4,
+                i % 2 == 0 and Theme.Accent or Theme.Accent2, mid, 502)
+            d.BackgroundTransparency = 1
+            table.insert(orbit, { dot = d, i = i, count = count, scale = ringNo == 1 and 1 or 0.62,
+                dir = ringNo == 1 and 1 or -1 })
+        end
+    end
+
+    local core = UI.fxDot(layer, 20, Theme.Accent, mid, 503)
+
+    local word, letters = "UNLOCKED", {}
+    for i = 1, #word do
+        local ch = create("TextLabel", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = mid, Size = UDim2.fromOffset(40, 56),
+            BackgroundTransparency = 1, Text = string.sub(word, i, i), Font = Enum.Font.GothamBlack,
+            TextSize = 44, TextColor3 = Theme.White, TextTransparency = 1, ZIndex = 505,
+        }, layer)
+        ch:SetAttribute("NoBoost", true)
+        letters[i] = ch
+    end
+    local line = create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 30),
+        Size = UDim2.fromOffset(0, 3), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 505,
+    }, layer)
+    addCorner(line, 999)
+
+    local function ease(v) return 1 - (1 - math.clamp(v, 0, 1)) ^ 3 end
+    task.spawn(function()
+        local start = os.clock()
+        while layer.Parent do
+            local t = os.clock() - start
+            if t > 2.6 then break end
+            local grow, burst, out = ease(t / 0.8), ease((t - 1) / 0.8), ease((t - 2.1) / 0.5)
+            layer.BackgroundTransparency = 1 - 0.55 * ease(t / 0.3) * (1 - out)
+            local radius = 30 + 110 * grow + 240 * burst
+
+            for _, a in ipairs(arcs) do
+                local size = math.max(10, (radius + a.offset) * 2)
+                a.ring.Size = UDim2.fromOffset(size, size)
+                a.grad.Rotation = (t * 320 * a.dir + a.offset * 5) % 360
+                a.stroke.Transparency = math.max(burst, 1 - grow)
+            end
+            for _, o in ipairs(orbit) do
+                local angle = o.i / o.count * math.pi * 2 + o.dir * (t * 2.4 + burst * 1.6)
+                local r = radius * o.scale * (1 + 0.04 * math.sin(t * 9 + o.i))
+                o.dot.Position = UDim2.new(0.5, math.cos(angle) * r, 0.5, math.sin(angle) * r)
+                o.dot.BackgroundTransparency = 1 - ease((t - o.i * 0.022) / 0.2) * (1 - burst)
+            end
+
+            -- the centre pulses, then flares as the circle breaks open
+            local flare = ease((t - 0.95) / 0.5)
+            local coreSize = 18 + 8 * math.sin(t * 12) * (1 - flare) + 260 * flare
+            core.Size = UDim2.fromOffset(coreSize, coreSize)
+            core.BackgroundTransparency = 0.15 + 0.85 * flare
+
+            for i, ch in ipairs(letters) do
+                local k = ease((t - 1.05 - i * 0.05) / 0.35)
+                ch.Position = UDim2.new(0.5, (i - (#letters + 1) / 2) * 36, 0.5, 28 * (1 - k) - 20 * out)
+                ch.TextTransparency = 1 - k * (1 - out)
+            end
+            line.Size = UDim2.fromOffset(300 * ease((t - 1.5) / 0.4) * (1 - out), 3)
+            task.wait()
+        end
+        layer:Destroy()
+    end)
+end
+
+
+-- ---------- Hyper FX: warp starfield, vortex assemble, edge lightning, cursor comet ----------
+function UI.hyper(frame, loopName)
+    if Cfg.liteUI or not ScreenGui or not frame then return end
+    local rng = Random.new()
+    local function bar(parent, color, z)
+        return create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = color,
+            BorderSizePixel = 0, Active = false, ZIndex = z }, parent)
+    end
+    local sky = create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        BorderSizePixel = 0, Active = false, ZIndex = 0 }, ScreenGui)
+
+    local stars = {}
+    for i = 1, 70 do
+        stars[i] = { f = bar(sky, i % 3 == 0 and Theme.White or (i % 3 == 1 and Theme.Accent or Theme.Accent2), 0),
+            a = rng:NextNumber(0, math.pi * 2), r = rng:NextNumber(), v = rng:NextNumber(0.25, 0.8) }
+    end
+
+    local bolts = {}
+    for b = 1, 4 do
+        bolts[b] = { segs = {}, nextAt = rng:NextNumber(0, 1), offAt = 0 }
+        for i = 1, 7 do
+            local f = bar(frame, b % 2 == 0 and Theme.Accent2 or Theme.White, 45)
+            f.Visible = false
+            bolts[b].segs[i] = f
+        end
+    end
+
+    local trail = {}
+    for i = 1, 14 do
+        local d = bar(frame, i % 2 == 0 and Theme.Accent or Theme.Accent2, 46)
+        d.Size = UDim2.fromOffset(16 - i, 16 - i)
+        d.BackgroundTransparency = 0.15 + i * 0.055
+        addCorner(d, 999)
+        trail[i] = { f = d, at = Vector2.new(0.5, 0.5) }
+    end
+
+    -- Vortex assemble: comet shards spiral in from far away, lock onto the outline, then it shockpulses
+    local top = create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        BorderSizePixel = 0, Active = false, ZIndex = 100 }, ScreenGui)
+    local shards = {}
+    for i = 1, 90 do
+        local f = bar(top, i % 3 == 0 and Theme.White or (i % 3 == 1 and Theme.Accent or Theme.Accent2), 101)
+        f.Visible = false
+        addCorner(f, 999)
+        shards[i] = { f = f, u = (i - 1) / 90, a = rng:NextNumber(0, math.pi * 2),
+            far = rng:NextNumber(0.45, 0.9), wait = rng:NextNumber(0, 0.3) }
+    end
+    local pulses = {}
+    for i = 1, 2 do
+        local f = bar(top, Theme.White, 100)
+        f.BackgroundTransparency = 1
+        f.Visible = false
+        addCorner(f, 18)
+        pulses[i] = { f = f, stroke = addStroke(f, i == 1 and Theme.Accent or Theme.Accent2, 4, 1) }
+    end
+    local built = nil
+
+    -- point at fraction u around a w x h rectangle
+    local function edge(u, w, h)
+        local d = (u % 1) * 2 * (w + h)
+        if d < w then return Vector2.new(d, 0) end
+        d = d - w
+        if d < h then return Vector2.new(w, d) end
+        d = d - h
+        if d < w then return Vector2.new(w - d, h) end
+        return Vector2.new(0, h - (d - w))
+    end
+
+    local t, was = 0, false
+    Loop.register(loopName, function(dt)
+        if not sky.Parent then return end
+        if not frame.Parent then sky:Destroy() top:Destroy() return end
+        local on = frame.Visible and not Cfg.liteUI and not Runtime.minimized
+        sky.Visible = on
+        top.Visible = on
+        if on and not was then built = 0 end
+        was = on
+        if not on then
+            for _, b in ipairs(bolts) do for _, f in ipairs(b.segs) do f.Visible = false end end
+            for _, d in ipairs(trail) do d.f.Visible = false end
+            return
+        end
+        t = t + dt
+        local mid = frame.AbsolutePosition + frame.AbsoluteSize * 0.5 - sky.AbsolutePosition
+        local reach = sky.AbsoluteSize.Magnitude * 0.6
+        for _, st in ipairs(stars) do
+            st.r = st.r + st.v * dt * (0.25 + st.r)
+            if st.r > 1 then st.r, st.a = 0.05, rng:NextNumber(0, math.pi * 2) end
+            st.f.Position = UDim2.fromOffset(mid.X + math.cos(st.a) * reach * st.r, mid.Y + math.sin(st.a) * reach * st.r)
+            st.f.Size = UDim2.fromOffset(2 + 60 * st.r * st.r * st.v, 1 + 2 * st.r)
+            st.f.Rotation = math.deg(st.a)
+            st.f.BackgroundTransparency = 1 - math.min(st.r * 1.8, 0.9)
+        end
+
+        if built then
+            built = built + dt
+            local size = frame.AbsoluteSize
+            for _, sh in ipairs(shards) do
+                local k = math.clamp((built - sh.wait) / 0.65, 0, 1)
+                local e = 1 - (1 - k) ^ 3
+                local target = mid - size * 0.5 + edge(sh.u, size.X, size.Y)
+                -- the start point swirls around the window while the shard closes in
+                local a = sh.a + e * 2.6
+                local from = mid + Vector2.new(math.cos(a), math.sin(a)) * reach * sh.far
+                local at = from:Lerp(target, e)
+                local d = target - from
+                local fade = math.clamp((built - sh.wait - 0.65) / 0.4, 0, 1)
+                sh.f.Visible = k > 0 and fade < 1
+                sh.f.Position = UDim2.fromOffset(at.X, at.Y)
+                sh.f.Size = UDim2.fromOffset(5 + 42 * (1 - e), 5 - 2 * (1 - e))
+                sh.f.Rotation = math.deg(math.atan2(d.Y, d.X))
+                sh.f.BackgroundTransparency = fade
+            end
+            for i, pl in ipairs(pulses) do
+                local q = math.clamp((built - 0.85 - (i - 1) * 0.14) / 0.55, 0, 1)
+                pl.f.Visible = q > 0 and q < 1
+                pl.f.Position = UDim2.fromOffset(mid.X, mid.Y)
+                pl.f.Size = UDim2.fromOffset(size.X + 90 * q * i, size.Y + 90 * q * i)
+                pl.stroke.Transparency = q
+                pl.stroke.Thickness = 1 + 7 * (1 - q)
+            end
+            if built > 1.6 then
+                built = nil
+                for _, sh in ipairs(shards) do sh.f.Visible = false end
+                for _, pl in ipairs(pulses) do pl.f.Visible = false end
+            end
+        end
+
+        local w, h = frame.Size.X.Offset, frame.Size.Y.Offset
+        for _, b in ipairs(bolts) do
+            if t >= b.nextAt then
+                b.nextAt, b.offAt = t + rng:NextNumber(0.35, 1.1), t + 0.14
+                b.u = rng:NextNumber()
+            end
+            local lit = t < b.offAt
+            local prev = lit and edge(b.u, w, h)
+            for i, f in ipairs(b.segs) do
+                f.Visible = lit
+                if lit then
+                    local nxt = edge(b.u + i * 0.028, w, h) + Vector2.new(rng:NextNumber(-11, 11), rng:NextNumber(-11, 11))
+                    local d, c = nxt - prev, (nxt + prev) * 0.5
+                    f.Position = UDim2.fromOffset(c.X, c.Y)
+                    f.Size = UDim2.fromOffset(d.Magnitude, rng:NextInteger(1, 3))
+                    f.Rotation = math.deg(math.atan2(d.Y, d.X))
+                    prev = nxt
+                end
+            end
+        end
+
+        local abs = frame.AbsoluteSize
+        local inset = game:GetService("GuiService"):GetGuiInset()
+        local m = UserInputService:GetMouseLocation() - inset - frame.AbsolutePosition
+        local goal = Vector2.new(m.X / math.max(abs.X, 1), m.Y / math.max(abs.Y, 1))
+        local inside = goal.X >= 0 and goal.X <= 1 and goal.Y >= 0 and goal.Y <= 1
+        for _, d in ipairs(trail) do
+            d.at = d.at:Lerp(goal, 1 - math.exp(-28 * dt))
+            goal = d.at
+            d.f.Visible = inside
+            d.f.Position = UDim2.fromScale(d.at.X, d.at.Y)
+        end
+    end, { keep = true })
+end
+
+-- ---------- Panel styles: Neon (original), Manga, 3D Comic ----------
+function UI.panelStyle(main, name)
+    local st = UI.style
+    if not st then
+        st = { saved = {}, extras = {} }
+        UI.style = st
+    end
+    -- put every changed property back before painting the next style
+    for o, props in pairs(st.saved) do
+        for k, v in pairs(props) do pcall(function() o[k] = v end) end
+    end
+    for _, e in ipairs(st.extras) do e:Destroy() end
+    if st.layer then st.layer:Destroy() end
+    if st.theme and st.theme ~= Cfg.theme then pcall(applyTheme, Cfg.theme) end
+    st.saved, st.extras, st.deep, st.layer, st.lines, st.theme = {}, {}, {}, nil, {}, nil
+    st.main, st.name = main, name
+    if name == "Neon" or not main then return end
+    st.theme = Cfg.theme
+
+    local manga = name == "Manga"
+    local rgb = Color3.fromRGB
+    local S = manga and { big = rgb(242, 238, 226), card = rgb(255, 255, 255), accent = rgb(18, 18, 18),
+            ink = rgb(10, 10, 10), pop = rgb(255, 255, 255), line = 2.2, words = { "BAM!", "ZOOM!", "SLASH!", "DOKI!" } }
+        or { big = rgb(66, 160, 255), card = rgb(255, 231, 76), accent = rgb(255, 48, 92),
+            ink = rgb(24, 10, 36), pop = rgb(255, 231, 76), line = 3.2, words = { "BOOM!", "POW!", "ZAP!", "WHAM!" } }
+
+    local layer = create("Frame", { Name = "StyleLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ClipsDescendants = true, Active = false, ZIndex = 80 }, main)
+    st.layer = layer
+
+    -- halftone dots fading out from the bottom right corner
+    for i = 0, 13 do
+        for j = 0, 9 do
+            local size = 9 - i * 0.7 - j * 0.8
+            if size > 1.2 then
+                addCorner(create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(size, size),
+                    Position = UDim2.new(1, -8 - i * 11, 1, -8 - j * 11), BackgroundColor3 = S.ink,
+                    BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 81 }, layer), 9)
+            end
+        end
+    end
+    -- focus lines around the edge (they flicker like a drawn action frame)
+    for i = 1, 44 do
+        local a = i / 44 * math.pi * 2
+        st.lines[i] = create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5 + math.cos(a) * 0.52, 0.5 + math.sin(a) * 0.52), Rotation = math.deg(a),
+            BackgroundColor3 = manga and S.ink or rgb(255, 255, 255), BorderSizePixel = 0, ZIndex = 82 }, layer)
+    end
+
+    st.pop = function(x, y)
+        if Cfg.liteUI or not layer.Parent then return end
+        local l = create("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, y),
+            Size = UDim2.fromOffset(130, 48), BackgroundTransparency = 1, Text = S.words[math.random(#S.words)],
+            Font = Enum.Font.Bangers, TextSize = 40, TextColor3 = S.pop, Rotation = math.random(-20, 20),
+            ZIndex = 90 }, layer)
+        local edge = create("UIStroke", { Color = S.ink, Thickness = 4 }, l)
+        local sc = create("UIScale", { Scale = 0 }, l)
+        TweenService:Create(sc, SPRING_INFO, { Scale = 1 }):Play()
+        task.delay(0.8, function()
+            TweenService:Create(l, TweenInfo.new(0.3), { TextTransparency = 1, Rotation = l.Rotation + 12 }):Play()
+            TweenService:Create(edge, TweenInfo.new(0.3), { Transparency = 1 }):Play()
+            task.wait(0.35)
+            l:Destroy()
+        end)
+    end
+
+    local function set(o, k, v)
+        local props = st.saved[o]
+        if not props then props = {} st.saved[o] = props end
+        if props[k] == nil then props[k] = o[k] end
+        if o[k] ~= v then o[k] = v end
+    end
+
+    st.paint = function(o)
+        if o == layer or o:IsDescendantOf(layer) or o.Name == "StyleDepth" then return end
+        if o:IsA("UIGradient") then set(o, "Enabled", false) return end
+        if o:IsA("UIStroke") then
+            local par = o.Parent
+            if not ((par:IsA("TextLabel") or par:IsA("TextButton") or par:IsA("TextBox"))
+                and o.ApplyStrokeMode == Enum.ApplyStrokeMode.Contextual) then
+                set(o, "Color", S.ink)
+                set(o, "Thickness", S.line)
+            end
+            return
+        end
+        if not o:IsA("GuiObject") then return end
+        local size = o.AbsoluteSize
+        if o.BackgroundTransparency < 0.95 then
+            local props = st.saved[o]
+            local _, sat, val = ((props and props.BackgroundColor3) or o.BackgroundColor3):ToHSV()
+            set(o, "BackgroundColor3", (sat > 0.45 and val > 0.45) and S.accent
+                or (size.X * size.Y > 90000 and S.big or S.card))
+        end
+        if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
+            local p, fill = o, nil
+            while p and p ~= main do
+                if p:IsA("GuiObject") and p.BackgroundTransparency < 0.5 then fill = p.BackgroundColor3 break end
+                p = p.Parent
+            end
+            set(o, "TextColor3", fill == S.accent and rgb(255, 255, 255) or S.ink)
+            set(o, "Font", o.TextSize >= 14 and Enum.Font.Bangers or Enum.Font.Cartoon)
+            set(o, "TextStrokeTransparency", 1)
+        end
+        -- 3D Comic: thick extruded bottom and right edges on every card
+        if not manga and o:IsA("Frame") and not st.deep[o] and size.Y >= 30 and size.Y <= 220 and size.X > 120
+            and o:FindFirstChildOfClass("UIStroke") and not o:FindFirstChildOfClass("UIListLayout")
+            and not o:FindFirstChildOfClass("UIGridLayout") then
+            st.deep[o] = true
+            for _, e in ipairs({ { UDim2.new(0, 0, 1, -6), UDim2.new(1, 0, 0, 6) },
+                    { UDim2.new(1, -6, 0, 0), UDim2.new(0, 6, 1, 0) } }) do
+                st.extras[#st.extras + 1] = create("Frame", { Name = "StyleDepth", Position = e[1], Size = e[2],
+                    BackgroundColor3 = S.ink, BorderSizePixel = 0, Active = false, ZIndex = o.ZIndex }, o)
+            end
+        end
+    end
+
+    st.paintAll = function()
+        st.paint(main)
+        for _, o in ipairs(main:GetDescendants()) do st.paint(o) end
+    end
+    st.paintAll()
+
+    if not st.running then
+        st.running = true
+        local paintT, lineT, popT = 0, 0, 0
+        Loop.register("Panel Style", function(dt)
+            local m = st.main
+            if st.name == "Neon" or not (m and m.Parent and st.layer) then return end
+            st.layer.Visible = m.Visible and not Runtime.minimized
+            if not st.layer.Visible then return end
+            paintT, lineT, popT = paintT + dt, lineT + dt, popT + dt
+            -- repaint so hover tweens and new rows keep the chosen style
+            if paintT >= 0.2 then paintT = 0 st.paintAll() end
+            if lineT >= 0.09 then
+                lineT = 0
+                for _, line in ipairs(st.lines) do
+                    line.Size = UDim2.fromOffset(math.random(14, 70), math.random(1, 3))
+                    line.Visible = not Cfg.liteUI
+                end
+            end
+            if popT >= 2.6 then
+                popT = 0
+                st.pop(math.random(8, 92) / 100, math.random() < 0.5 and 0.07 or 0.93)
+            end
+        end, { keep = true })
+        track(UserInputService.InputBegan:Connect(function(input)
+            local m = st.main
+            if st.name == "Neon" or not (m and m.Visible) then return end
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1
+                and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            local x = (input.Position.X - m.AbsolutePosition.X) / math.max(m.AbsoluteSize.X, 1)
+            local y = (input.Position.Y - m.AbsolutePosition.Y) / math.max(m.AbsoluteSize.Y, 1)
+            if x >= 0 and x <= 1 and y >= 0 and y <= 1 then st.pop(x, y) end
+        end))
+    end
+end
+
+-- switch with a full-screen caption flash and a bounce
+function UI.switchStyle(main, name)
+    Cfg.panelStyle = name
+    scheduleSave()
+    pcall(UI.flash, name == "Manga" and Color3.new(1, 1, 1) or (name == "Comic" and Color3.fromRGB(255, 48, 92) or Theme.Accent),
+        name == "Manga" and "MANGA MODE!" or (name == "Comic" and "3D COMIC!" or "NEON"))
+    UI.panelStyle(main, name)
+    local sc = main and main:FindFirstChildOfClass("UIScale")
+    if sc then
+        sc.Scale = userScale() * 0.86
+        TweenService:Create(sc, SPRING_INFO, { Scale = userScale() }):Play()
+    end
+end
+
+-- ---------- Close animation: the panel cracks like glass, bursts from your cursor and falls ----------
+-- Draws in its own ScreenGui, so it still plays after the close button destroys the panel.
+function UI.shatter(frame)
+    if Cfg.liteUI or not (frame and frame.Parent and frame.Visible) then return false end
+    local pos, size = frame.AbsolutePosition, frame.AbsoluteSize
+    if size.X < 100 or size.Y < 100 then return false end
+    local gui = create("ScreenGui", { Name = "EkantoShatter", ResetOnSpawn = false,
+        IgnoreGuiInset = ScreenGui.IgnoreGuiInset, DisplayOrder = ScreenGui.DisplayOrder + 1,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, ScreenGui.Parent)
+    pos = pos - ScreenGui.AbsolutePosition
+    local rng = Random.new()
+    local impact = UserInputService:GetMouseLocation() - game:GetService("GuiService"):GetGuiInset()
+        - ScreenGui.AbsolutePosition
+    if impact.X < pos.X or impact.Y < pos.Y or impact.X > pos.X + size.X or impact.Y > pos.Y + size.Y then
+        impact = pos + size * 0.5
+    end
+    local base, alt = Theme.Surface, Theme.Bg
+    if Cfg.panelStyle == "Manga" then base, alt = Color3.new(1, 1, 1), Color3.fromRGB(30, 30, 30) end
+    if Cfg.panelStyle == "Comic" then base, alt = Color3.fromRGB(66, 160, 255), Color3.fromRGB(255, 231, 76) end
+
+    local bits = {}
+    local function bit(at, w, h, color, speed, rim)
+        local f = create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(at.X, at.Y),
+            Size = UDim2.fromOffset(w, h), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+            Rotation = 0, ZIndex = rim and 2 or 3 }, gui)
+        local stroke = rim and addStroke(f, rng:NextInteger(1, 2) == 1 and Theme.Accent or Theme.Accent2, 2, 0)
+        local away = at - impact
+        away = away.Magnitude > 1 and away.Unit or Vector2.new(0, -1)
+        bits[#bits + 1] = { f = f, stroke = stroke, at = at, w = w, h = h, color = color,
+            v = away * speed + Vector2.new(rng:NextNumber(-90, 90), rng:NextNumber(-380, -90)),
+            turn = rng:NextNumber(-520, 520) }
+    end
+    local cw, ch = size.X / 9, size.Y / 6
+    for i = 0, 8 do
+        for j = 0, 5 do
+            bit(pos + Vector2.new((i + 0.5) * cw, (j + 0.5) * ch), cw * rng:NextNumber(0.85, 1.04),
+                ch * rng:NextNumber(0.85, 1.04), (i + j) % 4 == 0 and alt or base, rng:NextNumber(140, 520), true)
+        end
+    end
+    for i = 1, 40 do
+        local n = rng:NextInteger(3, 8)
+        bit(impact + Vector2.new(rng:NextNumber(-6, 6), rng:NextNumber(-6, 6)), n, n,
+            i % 2 == 0 and Theme.Accent or Theme.Accent2, rng:NextNumber(400, 1100), false)
+    end
+
+    local ring = create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(impact.X, impact.Y),
+        Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 1, ZIndex = 4 }, gui)
+    addCorner(ring, 999)
+    local edge = addStroke(ring, Color3.new(1, 1, 1), 10, 0)
+    local out = TweenInfo.new(0.55, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    TweenService:Create(ring, out, { Size = UDim2.fromOffset(size.X * 1.3, size.X * 1.3) }):Play()
+    TweenService:Create(edge, out, { Transparency = 1, Thickness = 1 }):Play()
+
+    local t, conn = 0, nil
+    conn = game:GetService("RunService").RenderStepped:Connect(function(dt)
+        t = t + dt
+        local flying = t > 0.16                      -- first the cracks open, then everything lets go
+        local fade = math.clamp((t - 0.75) / 0.55, 0, 1)
+        for _, b in ipairs(bits) do
+            if flying then
+                b.v = b.v + Vector2.new(0, 1900 * dt)
+                b.at = b.at + b.v * dt
+                b.f.Rotation = b.f.Rotation + b.turn * dt
+            end
+            local k = flying and 0.93 or (1 - 0.07 * t / 0.16)
+            b.f.Position = UDim2.fromOffset(b.at.X, b.at.Y)
+            b.f.Size = UDim2.fromOffset(b.w * k, b.h * k)
+            b.f.BackgroundColor3 = Color3.new(1, 1, 1):Lerp(b.color, math.clamp(t / 0.22, 0, 1))
+            b.f.BackgroundTransparency = fade
+            if b.stroke then b.stroke.Transparency = fade end
+        end
+        if t > 1.35 then conn:Disconnect() gui:Destroy() end
+    end)
+    return true
+end
+
 local function buildMain()
     PanelSize = UDim2.fromOffset(Cfg.panelW or PANEL_SIZE.X.Offset, Cfg.panelH or PANEL_SIZE.Y.Offset)
     Main = create("Frame", {
@@ -6625,8 +7295,13 @@ local function buildMain()
 
     local scale = create("UIScale", { Scale = ENTRY_START_SCALE * userScale() }, Main)
     guard("Panel FX", nil, UI.panelFx, Main, body, scale)
+    guard("Hyper FX", nil, UI.hyper, Main, "Panel Hyper")
     guard("Motion FX", nil, UI.motionFx)
-    TweenService:Create(scale, ENTRY_INFO, { Scale = userScale() }):Play()
+    local settle = TweenInfo.new(0.6, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    scale.Scale = 0.92 * userScale()
+    body.GroupTransparency = 1
+    TweenService:Create(scale, settle, { Scale = userScale() }):Play()
+    TweenService:Create(body, settle, { GroupTransparency = 0 }):Play()
     task.delay(ENTRY_INFO.Time + 0.2, function()
         if Main and Main.Parent then snapToPixel(Main) end
     end)
@@ -6669,6 +7344,17 @@ local function buildMain()
         BorderSizePixel = 0, ZIndex = 5,
     }, logo)
     addCorner(dot, 4)
+    if not Cfg.liteUI then
+        local halo = create("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(8, 8), BackgroundTransparency = 1, ZIndex = 5,
+        }, dot)
+        addCorner(halo, 999)
+        local st = addStroke(halo, Theme.Green, 1.5, 0.1)
+        local pulse = TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, -1)
+        TweenService:Create(halo, pulse, { Size = UDim2.fromOffset(22, 22) }):Play()
+        TweenService:Create(st, pulse, { Transparency = 1 }):Play()
+    end
 
     local navList = create("ScrollingFrame", {
         Position = UDim2.new(0, 8, 0, 68),
@@ -6867,8 +7553,8 @@ local function buildMain()
     Tooltip.attach(igBtn, "Panel by " .. INSTAGRAM_HANDLE .. " - click to get the Instagram link")
 
     track(closeBtn.MouseButton1Click:Connect(function()
-        ripple(body, Theme.Red)
         pcall(saveConfig)
+        pcall(UI.shatter, Main)
         pcall(function() ScreenGui:Destroy() end)
     end))
     track(minBtn.MouseButton1Click:Connect(function()
@@ -7019,12 +7705,25 @@ local function buildMain()
 
     local function createSection(page, text)
         page.order += 1
-        return create("TextLabel", {
+        local label = create("TextLabel", {
             Name = "Section" .. page.order, LayoutOrder = page.order,
             Size = UDim2.new(1, -10, 0, 22), BackgroundTransparency = 1,
             Text = string.upper(text), TextSize = 11, TextColor3 = Theme.Accent2,
             TextXAlignment = Enum.TextXAlignment.Left,
         }, page.frame)
+        if not Cfg.liteUI then
+            local dim = Color3.fromRGB(120, 120, 120)
+            local grad = create("UIGradient", {
+                Offset = Vector2.new(-0.6, 0),
+                Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, dim), ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+                    ColorSequenceKeypoint.new(1, dim),
+                }),
+            }, label)
+            TweenService:Create(grad, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+                { Offset = Vector2.new(0.6, 0) }):Play()
+        end
+        return label
     end
 
     local function cardLabels(card, title, desc, rightPad)
@@ -7064,20 +7763,6 @@ local function buildMain()
         onChange = function(v) Cfg.microStep = v; scheduleSave() end,
     })
     createToggle(movePage, {
-        key = "fallRescue", name = "Fall Rescue",
-        desc = "Warps you back up if you fall below the map",
-        tip = "Remembers the last solid ground you stood on. If you somehow end up 70 studs below it, you are placed back on top.",
-        accent = Theme.Accent,
-        callback = function(on) Cfg.fallRescue = on and true or false; scheduleSave() end,
-    })
-    createToggle(movePage, {
-        key = "netSleep", name = "Network Sleep Emulation",
-        desc = "Periodic velocity write gaps",
-        tip = "On most ticks your reported velocity is a small organic oscillation. Every 14th tick the write is skipped entirely.",
-        accent = Theme.Accent,
-        callback = function(on) Cfg.netSleep = on and true or false; scheduleSave() end,
-    })
-    createToggle(movePage, {
         key = "speedLegacy", name = "Legacy Body-Force Speed",
         desc = "Fallback: pushes root part + sets WalkSpeed",
         tip = "The old method. Use it for the rare game where the swept movement fights with a custom controller.",
@@ -7093,13 +7778,6 @@ local function buildMain()
         accent = Theme.Accent, rebind = "fly",
         callback = featureCallback("Fly Hack Mode", Features.fly),
     })
-    createToggle(movePage, {
-        key = "motionFx", name = "Fly / Run Animations",
-        desc = "Flying, ninja run and jump poses, trails, speed lines, FOV kick",
-        tip = "Visual only and only on your screen: a floating hover and flat dash pose while flying, a ninja sprint and jump on the ground, neon trails, sparks, speed lines and a wider view at speed.",
-        accent = Theme.Accent2,
-        callback = featureCallback("Fly / Run Animations", Features.motionFx),
-    })
     createSlider(movePage, {
         key = "flySpeed", name = "Fly Speed Control",
         desc = "Live flight speed • 10 - 300",
@@ -7113,6 +7791,13 @@ local function buildMain()
         tip = "How much of the flight is delivered through real engine velocity. 100 = pure physics: you stop at walls and rest on the ground.",
         min = 0, max = 100, value = Cfg.flySpoof, accent = Theme.Accent,
         onChange = function(v) Cfg.flySpoof = v; scheduleSave() end,
+    })
+    createToggle(movePage, {
+        key = "motionFx", name = "Fly / Run Animations",
+        desc = "Flying, ninja run and jump poses, trails, speed lines, FOV kick",
+        tip = "Visual only and only on your screen: a floating hover and flat dash pose while flying, a ninja sprint and jump on the ground, neon trails, sparks, speed lines and a wider view at speed.",
+        accent = Theme.Accent2,
+        callback = featureCallback("Fly / Run Animations", Features.motionFx),
     })
 
     createSection(movePage, "Freecam")
@@ -7168,6 +7853,20 @@ local function buildMain()
         accent = Theme.Accent,
         callback = function(on) Cfg.antiFling = on and true or false; scheduleSave() end,
     })
+    createToggle(movePage, {
+        key = "fallRescue", name = "Fall Rescue",
+        desc = "Warps you back up if you fall below the map",
+        tip = "Remembers the last solid ground you stood on. If you somehow end up 70 studs below it, you are placed back on top.",
+        accent = Theme.Accent,
+        callback = function(on) Cfg.fallRescue = on and true or false; scheduleSave() end,
+    })
+    createToggle(movePage, {
+        key = "netSleep", name = "Network Sleep Emulation",
+        desc = "Periodic velocity write gaps",
+        tip = "On most ticks your reported velocity is a small organic oscillation. Every 14th tick the write is skipped entirely.",
+        accent = Theme.Accent,
+        callback = function(on) Cfg.netSleep = on and true or false; scheduleSave() end,
+    })
 
     -- ---------- Combat ----------
     createSection(combatPage, "Targeting")
@@ -7179,6 +7878,7 @@ local function buildMain()
         callback = function(on) Cfg.teamCheck = on and true or false; scheduleSave() end,
     })
 
+    createSection(combatPage, "ESP")
     createToggle(combatPage, {
         key = "esp", name = "Universal Player ESP",
         desc = "Highlights other players through walls",
@@ -7398,6 +8098,21 @@ local function buildMain()
         "Tip: with Player ESP on, Role Radar recolors the ESP highlight instead of adding a second outline.",
         Theme.Off)
 
+    createSection(gamePage, "Safety")
+    createToggle(gamePage, {
+        key = "dangerGuard", name = "Danger Guard (Anti Auto-Kill)",
+        desc = "Steps a bit away when a murderer or sheriff comes close",
+        tip = "Hackers who turn murderer or sheriff can kill everyone around them. While this is on, as soon as a murderer or sheriff gets inside the radius below you are moved about 15 - 22 studs away to open ground (never inside a wall or object) and get a warning. It is paused while you hold a knife or gun yourself.",
+        accent = Theme.Off,
+        callback = featureCallback("Danger Guard", Features.dangerGuard),
+    })
+    createSlider(gamePage, {
+        key = "dangerRadius", name = "Danger Guard Radius", desc = "Distance that triggers the escape • 20 - 100",
+        tip = "A bigger number makes you run earlier, a smaller number lets them come closer first.",
+        min = 20, max = 100, value = Cfg.dangerRadius, accent = Theme.Off,
+        onChange = function(v) Cfg.dangerRadius = v; scheduleSave() end,
+    })
+
     createSection(gamePage, "Sheriff Gun Tracker")
     createToggle(gamePage, {
         key = "mm2GunRadar", name = "Dropped Gun Radar",
@@ -7445,19 +8160,6 @@ local function buildMain()
         end)
 
     createSection(gamePage, "Coins")
-    createToggle(gamePage, {
-        key = "dangerGuard", name = "Danger Guard (Anti Auto-Kill)",
-        desc = "Steps a bit away when a murderer or sheriff comes close",
-        tip = "Hackers who turn murderer or sheriff can kill everyone around them. While this is on, as soon as a murderer or sheriff gets inside the radius below you are moved about 15 - 22 studs away to open ground (never inside a wall or object) and get a warning. It is paused while you hold a knife or gun yourself.",
-        accent = Theme.Off,
-        callback = featureCallback("Danger Guard", Features.dangerGuard),
-    })
-    createSlider(gamePage, {
-        key = "dangerRadius", name = "Danger Guard Radius", desc = "Distance that triggers the escape • 20 - 100",
-        tip = "A bigger number makes you run earlier, a smaller number lets them come closer first.",
-        min = 20, max = 100, value = Cfg.dangerRadius, accent = Theme.Off,
-        onChange = function(v) Cfg.dangerRadius = v; scheduleSave() end,
-    })
     createToggle(gamePage, {
         key = "mm2Coins", name = "Coin Farmer (Auto Pull)",
         desc = "Drags nearby coins into you and collects them",
@@ -7511,6 +8213,7 @@ local function buildMain()
     })
 
     -- ---------- Performance ----------
+    createSection(perfPage, "Graphics")
     createToggle(perfPage, {
         key = "optimizer", name = "Graphics & Animation Optimizer",
         desc = "Less effects, flat materials, cheaper meshes",
@@ -7775,105 +8478,65 @@ local function buildMain()
 
     do
         local f = create("Frame", {
-            Name = "StatsHUD", Position = UDim2.new(0, 14, 0, 14),
-            Size = UDim2.fromOffset(178, 118), BackgroundColor3 = Theme.Surface,
-            BackgroundTransparency = 0.08, BorderSizePixel = 0, Active = true,
-            Visible = false, ZIndex = 60,
+            Name = "StatsHUD", Position = UDim2.new(0, 14, 0, 14), Size = UDim2.fromOffset(176, 66),
+            BackgroundColor3 = Theme.Bg, BackgroundTransparency = 0.08, BorderSizePixel = 0,
+            Active = true, Visible = false, ZIndex = 60,
         }, ScreenGui)
-        addCorner(f, 12)
-        addStroke(f, Theme.Hairline, 1, 0.4)
-        local dot = create("Frame", {
-            AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -9, 0, 9),
-            Size = UDim2.fromOffset(7, 7), BackgroundColor3 = Theme.Green,
-            BorderSizePixel = 0, ZIndex = 61,
-        }, f)
-        addCorner(dot, 4)
-        local lbl = create("TextLabel", {
-            Position = UDim2.fromOffset(11, 8), Size = UDim2.new(1, -22, 0, 50),
-            BackgroundTransparency = 1, Text = "", TextSize = 12, Font = Enum.Font.RobotoMono,
-            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-            ZIndex = 61,
-        }, f)
-        local onLbl = create("TextLabel", {
-            Position = UDim2.fromOffset(11, 60), Size = UDim2.new(1, -20, 0, 16),
-            BackgroundTransparency = 1, Text = "", TextSize = 12, Font = Enum.Font.RobotoMono,
-            TextColor3 = Theme.Accent2, TextTruncate = Enum.TextTruncate.AtEnd,
-            TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 61,
-        }, f)
+        addCorner(f, 33)
+        local rim = addStroke(f, Theme.White, 2.5, 0)
+        table.insert(animatedGradients, create("UIGradient", { Color = neonGradient() }, rim))
         makeDraggable(f, f, nil, nil, true)
         HUD.frame = f
 
-        local spark = create("Frame", {
-            Position = UDim2.fromOffset(11, 80), Size = UDim2.new(1, -22, 0, 28),
-            BackgroundColor3 = Theme.Bg, BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 61,
-        }, f)
-        addCorner(spark, 4)
-        local bars = {}
-        for i = 1, SPARK_SAMPLES do
-            bars[i] = create("Frame", {
-                AnchorPoint = Vector2.new(0, 1),
-                Position = UDim2.new((i - 1) / SPARK_SAMPLES, 0, 1, 0),
-                Size = UDim2.new(1 / SPARK_SAMPLES, 0, 0, 0),
-                BackgroundColor3 = Theme.Accent2, BorderSizePixel = 0, ZIndex = 62,
-            }, spark)
+        local function text(x, y, w, h, size, color)
+            local l = create("TextLabel", {
+                Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1,
+                Text = "", TextSize = size, Font = Enum.Font.GothamBlack, TextColor3 = color,
+                TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 63,
+            }, f)
+            l:SetAttribute("NoFont", true); l:SetAttribute("NoBoost", true)
+            return l
         end
-        local hist = {}
-        local function drawSpark()
-            local top = 60
-            for _, v in ipairs(hist) do if v > top then top = v end end
-            local off = SPARK_SAMPLES - #hist
-            for i = 1, SPARK_SAMPLES do
-                local v = hist[i - off]
-                local b = bars[i]
-                if v then
-                    b.Size = UDim2.new(1 / SPARK_SAMPLES, 0, math.clamp(v / top, 0.04, 1), 0)
-                    b.BackgroundColor3 = v >= 50 and Theme.Accent2
-                        or (v >= 30 and Theme.Amber or Theme.Red)
-                else
-                    b.Size = UDim2.new(1 / SPARK_SAMPLES, 0, 0, 0)
-                end
-            end
+        local function dot(w, h, z)
+            return create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(w, h),
+                BackgroundColor3 = Theme.Accent2, BorderSizePixel = 0, ZIndex = z }, f)
         end
+        local ticks = {}
+        for i = 1, 30 do
+            local a = (i - 1) / 30 * math.pi * 2 - math.pi / 2
+            local tk = dot(7, 2, 62)
+            tk.Position = UDim2.fromOffset(33 + math.cos(a) * 25, 33 + math.sin(a) * 25)
+            tk.Rotation = math.deg(a)
+            ticks[i] = tk
+        end
+        local comet = dot(6, 6, 63)
+        addCorner(comet, 3)
+        local fpsLbl = text(13, 19, 40, 20, 18, Theme.White)
+        text(13, 37, 40, 10, 8, Theme.Accent2).Text = "FPS"
+        local pingLbl = text(68, 11, 96, 24, 20, Theme.White)
+        local infoLbl = text(68, 37, 96, 16, 11, Theme.Accent2)
 
-        local acc, frames, startT, histAcc, fpsNow = 0, 0, os.clock(), 0, 60
+        local acc, frames, startT, spin, shown, goal = 0, 0, os.clock(), 0, 0, 0
         Loop.register("Stats HUD", function(dt)
             acc += dt
             frames += 1
-            histAcc += dt
+            spin += dt
+            shown += (goal - shown) * math.min(dt * 8, 1)
+            local lit = math.floor(shown * 30 + 0.5)
+            for i, tk in ipairs(ticks) do
+                tk.BackgroundTransparency = i <= lit and 0 or 0.82
+                tk.BackgroundColor3 = goal >= 0.8 and Theme.Accent2 or (goal >= 0.5 and Theme.Amber or Theme.Red)
+            end
+            local a = spin * 4
+            comet.Position = UDim2.fromOffset(33 + math.cos(a) * 31, 33 + math.sin(a) * 31)
             if acc >= 0.25 then
                 local fps = frames / acc
                 acc, frames = 0, 0
-                fpsNow = fps
-                if f.Visible then
-                    local _, _, hrp = getCharacterParts()
-                    local posText = "-"
-                    if hrp then
-                        local ps = hrp.Position
-                        posText = math.floor(ps.X) .. " " .. math.floor(ps.Y) .. " " .. math.floor(ps.Z)
-                    end
-                    local up = math.floor(os.clock() - startT)
-                    local timeText = up >= 3600
-                        and string.format("%d:%02d:%02d", math.floor(up / 3600), math.floor((up % 3600) / 60), up % 60)
-                        or string.format("%02d:%02d", math.floor(up / 60), up % 60)
-                    local active = {}
-                    for _, k in ipairs(TOGGLE_KEYS) do
-                        local t = UI.toggles[k]
-                        if t and t.Get() then table.insert(active, HUD_NAMES[k] or k) end
-                    end
-                    local pinText = (Aim.pinned or Aim.pinnedPlayer) and "  PIN" or ""
-                    lbl.Text = string.format("FPS %d   %dms\nPOS %s\nPLR %d/%s   %s%s",
-                        math.floor(fps + 0.5), getPing(), posText,
-                        #Players:GetPlayers(), tostring(Players.MaxPlayers), timeText, pinText)
-                    onLbl.Text = "ON " .. (#active > 0 and table.concat(active, " ") or "-")
-                    dot.BackgroundColor3 = fps >= 50 and Theme.Green
-                        or (fps >= 30 and Theme.Amber or Theme.Red)
-                end
-            end
-            if histAcc >= 1 then
-                histAcc -= 1
-                table.insert(hist, math.floor(fpsNow + 0.5))
-                if #hist > SPARK_SAMPLES then table.remove(hist, 1) end
-                if f.Visible then drawSpark() end
+                goal = math.clamp(fps / 60, 0, 1)
+                fpsLbl.Text = tostring(math.floor(fps + 0.5))
+                pingLbl.Text = getPing() .. " ms"
+                local up = math.floor(os.clock() - startT)
+                infoLbl.Text = string.format("%d PLR  %02d:%02d", #Players:GetPlayers(), math.floor(up / 60), up % 60)
             end
         end, { feature = "hud" })
     end
@@ -7881,7 +8544,7 @@ local function buildMain()
     -- ======================= TOOLS TAB =======================
     createSection(toolsPage, "Monitoring")
     createToggle(toolsPage, {
-        key = "hud", name = "Stats HUD", desc = "FPS • ping • position • active toggles",
+        key = "hud", name = "Stats HUD", desc = "Gauge capsule: FPS • ping • players • time",
         tip = "Small draggable overlay with live FPS, ping, your position, session time and which toggles are on.",
         accent = Theme.Accent,
         callback = function(on)
@@ -8999,6 +9662,27 @@ local function buildMain()
     end
     refreshSwatches()
 
+    local styleCard = createCard(settingsPage, "PanelStyle", 104, Theme.Accent)
+    styleCard:SetAttribute("search", "panel style manga comic 3d anime look design")
+    cardLabels(styleCard, "Panel Style", "Change the whole panel • Neon, Manga or 3D Comic")
+    for i, styleName in ipairs({ "Neon", "Manga", "Comic" }) do
+        local b = create("TextButton", {
+            Position = UDim2.new((i - 1) / 3, 16 - (i - 1) * 4, 0, 62), Size = UDim2.new(1 / 3, -16, 0, 32),
+            Text = styleName == "Comic" and "3D COMIC" or string.upper(styleName), Font = Enum.Font.GothamBold,
+            TextSize = 14, TextColor3 = Theme.White, BackgroundColor3 = Theme.Bg, BorderSizePixel = 0, ZIndex = 5,
+        }, styleCard)
+        addCorner(b, 8)
+        addStroke(b, Theme.Hairline, 1, 0.3)
+        track(b.MouseButton1Click:Connect(function()
+            guard("Panel Style", nil, UI.switchStyle, Main, styleName)
+        end))
+    end
+    task.delay(1.2, function()
+        if Cfg.panelStyle == "Manga" or Cfg.panelStyle == "Comic" then
+            guard("Panel Style", nil, UI.panelStyle, Main, Cfg.panelStyle)
+        end
+    end)
+
     createSlider(settingsPage, {
         key = "uiScale", name = "UI Scale", desc = "Panel size in percent • 70 - 140",
         tip = "Scales the whole panel. Applies a moment after you stop dragging.",
@@ -9049,14 +9733,14 @@ local function buildMain()
         min = 0, max = 4, value = Cfg.textBoost, accent = Theme.Accent,
         onChange = function(v) Cfg.textBoost = v; applyTextStyle(); scheduleSave() end,
     })
+
+    createSection(settingsPage, "Notifications & Sound")
     createToggle(settingsPage, {
         key = "toasts", name = "Notifications", desc = "Pop-up toasts • history always logs",
         tip = "Turns the corner pop-ups on or off. The Notification History in Tools keeps logging either way.",
         accent = Theme.Accent2,
         callback = function(on) Cfg.toasts = on and true or false; scheduleSave() end,
     })
-
-    createSection(settingsPage, "Sound")
     createSlider(settingsPage, {
         key = "volume", name = "Master Volume", desc = "Hover, click and toggle sounds • 0 - 100",
         tip = "Controls every UI sound. Set to 0 to mute.",
@@ -9175,25 +9859,6 @@ local function buildMain()
         scheduleSave()
         Toast.show("Everything reset to default", Theme.Accent2)
     end
-    createButton(settingsPage, "Reset Everything to Default", Theme.Red,
-        "Turns every feature off and restores theme, scale, keybinds and window size. Saved profiles are kept. Click twice to confirm.",
-        function()
-            if not resetArmed then
-                resetArmed = true
-                Toast.show("Click again within 3s to confirm reset", Theme.Red, 3)
-                task.delay(3, function() resetArmed = false end)
-                return
-            end
-            resetArmed = false
-            doReset()
-        end)
-    createButton(settingsPage, "Lock Now (ask key next run)", Theme.Off,
-        "Forgets the saved key verification, so the next run asks for the key again.",
-        function()
-            Cfg.verifiedAt = nil
-            pcall(saveConfig)
-            Toast.show("Locked. Key required on next run.", Theme.Accent)
-        end)
     createButton(settingsPage, "Copy Settings JSON", Theme.Accent2,
         "Copies your current settings to the clipboard (if your executor supports it).",
         function()
@@ -9252,8 +9917,28 @@ local function buildMain()
     end))
     addHoverFX(importCard, importStroke)
 
+    createButton(settingsPage, "Reset Everything to Default", Theme.Red,
+        "Turns every feature off and restores theme, scale, keybinds and window size. Saved profiles are kept. Click twice to confirm.",
+        function()
+            if not resetArmed then
+                resetArmed = true
+                Toast.show("Click again within 3s to confirm reset", Theme.Red, 3)
+                task.delay(3, function() resetArmed = false end)
+                return
+            end
+            resetArmed = false
+            doReset()
+        end)
+    createButton(settingsPage, "Lock Now (ask key next run)", Theme.Off,
+        "Forgets the saved key verification, so the next run asks for the key again.",
+        function()
+            Cfg.verifiedAt = nil
+            pcall(saveConfig)
+            Toast.show("Locked. Key required on next run.", Theme.Accent)
+        end)
+
     createInfo(settingsPage,
-        "Tips: drag the header or the logo to move the panel, drag the bottom-right corner to resize it, and use the search box at the top to filter features across every page. Tap any ESP tag above a player to teleport to them.",
+        "Tips: drag the header or the logo to move the panel, drag the bottom-right corner to resize it, and use the search box at the top to filter features across every page. With ESP Tag Teleport on, press TELEPORT above a player to go to them.",
         Theme.Off)
 
     -- ======================= SEARCH =======================
@@ -9485,6 +10170,7 @@ local function buildMain()
         local myToken = minToken
         Tooltip.hide()
         if state then
+            local played, broke = pcall(UI.shatter, Main)
             fadeBody(1, 0.3)
             fadeShadow(1, 0.34)
             local pos = Main.Position + miniDelta()
@@ -9496,6 +10182,7 @@ local function buildMain()
                 if not mainShown then m.Visible = false end
             end)
             tw:Play()
+            if played and broke then Main.Visible = false end
         else
             local pos = Main.Position
             if MiniState.frame then pos = MiniState.frame.Position end
@@ -9534,6 +10221,8 @@ local function buildMain()
             scale.Scale = ENTRY_START_SCALE * userScale()
             TweenService:Create(scale, ENTRY_INFO, { Scale = userScale() }):Play()
         else
+            local played, broke = pcall(UI.shatter, Main)
+            if played and broke then Main.Visible = false return end
             local tw = TweenService:Create(scale,
                 TweenInfo.new(0.24, Enum.EasingStyle.Sine, Enum.EasingDirection.In),
                 { Scale = ENTRY_START_SCALE * userScale() })
@@ -10333,28 +11022,20 @@ local function buildGate()
                 TweenService:Create(inputStroke, TweenInfo.new(0.3), { Color = Theme.Accent2, Transparency = 0 }):Play()
                 Cfg.verifiedAt = os.time()
                 pcall(saveConfig)
-                task.wait(0.7)
-                pcall(function()
-                    local ring = create("Frame", {
-                        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-                        Size = UDim2.fromOffset(40, 40), BackgroundTransparency = 1,
-                        BorderSizePixel = 0, ZIndex = 6,
-                    }, KeyFrame)
-                    addCorner(ring, 999)
-                    local rs = addStroke(ring, Theme.Accent2, 2, 0)
-                    local ri = TweenInfo.new(0.9, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-                    TweenService:Create(ring, ri, { Size = UDim2.fromOffset(560, 560) }):Play()
-                    TweenService:Create(rs, ri, { Transparency = 1 }):Play()
-                    local ks = KeyFrame:FindFirstChildOfClass("UIScale")
-                    if ks then
-                        TweenService:Create(ks, TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
-                            { Scale = ks.Scale * 1.07 }):Play()
-                    end
-                end)
+                task.wait(0.5)
+                local ks = KeyFrame:FindFirstChildOfClass("UIScale")
+                if ks then
+                    TweenService:Create(ks, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+                        { Scale = ks.Scale * 0.92 }):Play()
+                end
+                pcall(function() fadeOutAndDestroy(KeyFrame, 0.35) end)
                 task.wait(0.3)
-                pcall(function() fadeOutAndDestroy(KeyFrame, 0.5) end)
-                pcall(UI.flash, Theme.Accent2, "ACCESS GRANTED")
-                pcall(buildMain)
+                guard("Unlock FX", nil, UI.unlockBoom)
+                if not Cfg.liteUI then task.wait(1.9) end
+                if pcall(buildMain) then
+                    guard("Panel FX", nil, UI.embers, Main)
+                    guard("Panel FX", nil, UI.navIntro, Main)
+                end
             end)
         else
             attempts += 1
@@ -10416,6 +11097,8 @@ local function buildGate()
     TweenService:Create(kScale, ENTRY_INFO, { Scale = fit }):Play()
     guard("Gate FX", nil, UI.panelFx, KeyFrame, KeyFrame, kScale, "Gate Panel FX")
     guard("Gate FX", nil, UI.gateFx, KeyFrame, gateTitle)
+    guard("Gate FX", nil, UI.embers, KeyFrame)
+    guard("Gate FX", nil, UI.hyper, KeyFrame, "Gate Hyper")
 end
 
 -- ============================================================
@@ -10491,6 +11174,10 @@ do
     local age = type(Cfg.verifiedAt) == "number" and (os.time() - Cfg.verifiedAt) or math.huge
     if age >= 0 and age < KEY_REMEMBER_SECONDS then
         local ok, err = pcall(buildMain)
+        if ok then
+            guard("Panel FX", nil, UI.embers, Main)
+            guard("Panel FX", nil, UI.navIntro, Main)
+        end
         if not ok then
             warn("[EKANTO] buildMain failed: " .. tostring(err))
             buildGate()
