@@ -1054,6 +1054,7 @@ local function applyConfigData(data)
     if type(data.toasts) == "boolean" then Cfg.toasts = data.toasts end
     if type(data.hud) == "boolean" then Cfg.hud = data.hud end
     if data.panelStyle == "Manga" or data.panelStyle == "Comic" then Cfg.panelStyle = data.panelStyle end
+    if data.panelStyle == "Lite" then Cfg.panelStyle, Cfg.liteUI = "Lite", true end
     if type(data.font) == "string" then
         for _, f in ipairs(FONT_PRESETS) do
             if f.name == data.font then Cfg.font = f.name end
@@ -2407,10 +2408,12 @@ function ESP.buildTag(player, char)
     local rimGrad = create("UIGradient", { Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.5, Theme.Accent),
         ColorSequenceKeypoint.new(1, WHITE) }) }, tpStroke)
-    TweenService:Create(rimGrad, TweenInfo.new(1.4, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1),
-        { Rotation = 360 }):Play()
-    TweenService:Create(tpStroke, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-        { Thickness = 3.4 }):Play()
+    if not Cfg.liteUI then
+        TweenService:Create(rimGrad, TweenInfo.new(1.4, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1),
+            { Rotation = 360 }):Play()
+        TweenService:Create(tpStroke, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+            { Thickness = 3.4 }):Play()
+    end
     local shine = create("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0),
         Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.35, 1),
             NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(0.65, 1),
@@ -2418,8 +2421,10 @@ function ESP.buildTag(player, char)
         create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0,
             Active = false, ZIndex = 21 }, tpBtn))
     addCorner(shine.Parent, 11)
-    TweenService:Create(shine, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 0.7),
-        { Offset = Vector2.new(1, 0) }):Play()
+    if not Cfg.liteUI then
+        TweenService:Create(shine, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 0.7),
+            { Offset = Vector2.new(1, 0) }):Play()
+    end
 
     tpBtn.Parent = gui
     task.spawn(function()
@@ -6725,7 +6730,7 @@ end
 
 -- embers that drift up through a panel for as long as it exists
 function UI.embers(frame)
-    if Cfg.liteUI or not frame then return end
+    if not frame then return end
     local rng = Random.new()
     for i = 1, 22 do
         local d = UI.fxDot(frame, rng:NextInteger(2, 4), i % 2 == 0 and Theme.Accent or Theme.Accent2,
@@ -6734,6 +6739,7 @@ function UI.embers(frame)
         task.spawn(function()
             task.wait(rng:NextNumber(0, 3))
             while d.Parent and frame.Parent and Runtime.alive do
+                while Cfg.liteUI and d.Parent do d.BackgroundTransparency = 1 task.wait(1) end
                 local x, secs = rng:NextNumber(0.03, 0.97), rng:NextNumber(2.2, 4.5)
                 d.Position, d.BackgroundTransparency = UDim2.fromScale(x, 0.98), 0.25
                 UI.fxTween(d, secs, Enum.EasingStyle.Sine, {
@@ -6857,7 +6863,7 @@ end
 
 -- ---------- Hyper FX: warp starfield, vortex assemble, edge lightning, cursor comet ----------
 function UI.hyper(frame, loopName)
-    if Cfg.liteUI or not ScreenGui or not frame then return end
+    if not ScreenGui or not frame then return end
     local rng = Random.new()
     local function bar(parent, color, z)
         return create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = color,
@@ -7034,7 +7040,7 @@ function UI.panelStyle(main, name)
     if st.theme and st.theme ~= Cfg.theme then pcall(applyTheme, Cfg.theme) end
     st.saved, st.extras, st.deep, st.layer, st.lines, st.theme = {}, {}, {}, nil, {}, nil
     st.main, st.name = main, name
-    if name == "Neon" or not main then return end
+    if name == "Neon" or name == "Lite" or not main then return end
     st.theme = Cfg.theme
 
     local manga = name == "Manga"
@@ -7178,7 +7184,13 @@ end
 -- switch with a full-screen caption flash and a bounce
 function UI.switchStyle(main, name)
     Cfg.panelStyle = name
+    Cfg.liteUI = name == "Lite"
     scheduleSave()
+    if Cfg.liteUI then
+        UI.panelStyle(main, name)
+        Toast.show("Lite mode on: effects off for better FPS", Theme.Green, 2.2)
+        return
+    end
     pcall(UI.flash, name == "Manga" and Color3.new(1, 1, 1) or (name == "Comic" and Color3.fromRGB(255, 48, 92) or Theme.Accent),
         name == "Manga" and "MANGA MODE!" or (name == "Comic" and "3D COMIC!" or "NEON"))
     UI.panelStyle(main, name)
@@ -9663,13 +9675,13 @@ local function buildMain()
     refreshSwatches()
 
     local styleCard = createCard(settingsPage, "PanelStyle", 104, Theme.Accent)
-    styleCard:SetAttribute("search", "panel style manga comic 3d anime look design")
-    cardLabels(styleCard, "Panel Style", "Change the whole panel • Neon, Manga or 3D Comic")
-    for i, styleName in ipairs({ "Neon", "Manga", "Comic" }) do
+    styleCard:SetAttribute("search", "panel style manga comic 3d anime look design lite fps lag")
+    cardLabels(styleCard, "Panel Style", "Neon, Manga, 3D Comic, or Lite for best FPS")
+    for i, styleName in ipairs({ "Neon", "Manga", "Comic", "Lite" }) do
         local b = create("TextButton", {
-            Position = UDim2.new((i - 1) / 3, 16 - (i - 1) * 4, 0, 62), Size = UDim2.new(1 / 3, -16, 0, 32),
+            Position = UDim2.new((i - 1) / 4, 14 - (i - 1) * 4, 0, 62), Size = UDim2.new(1 / 4, -14, 0, 32),
             Text = styleName == "Comic" and "3D COMIC" or string.upper(styleName), Font = Enum.Font.GothamBold,
-            TextSize = 14, TextColor3 = Theme.White, BackgroundColor3 = Theme.Bg, BorderSizePixel = 0, ZIndex = 5,
+            TextSize = 13, TextColor3 = Theme.White, BackgroundColor3 = Theme.Bg, BorderSizePixel = 0, ZIndex = 5,
         }, styleCard)
         addCorner(b, 8)
         addStroke(b, Theme.Hairline, 1, 0.3)
@@ -10170,7 +10182,6 @@ local function buildMain()
         local myToken = minToken
         Tooltip.hide()
         if state then
-            local played, broke = pcall(UI.shatter, Main)
             fadeBody(1, 0.3)
             fadeShadow(1, 0.34)
             local pos = Main.Position + miniDelta()
@@ -10182,7 +10193,6 @@ local function buildMain()
                 if not mainShown then m.Visible = false end
             end)
             tw:Play()
-            if played and broke then Main.Visible = false end
         else
             local pos = Main.Position
             if MiniState.frame then pos = MiniState.frame.Position end
@@ -10221,8 +10231,6 @@ local function buildMain()
             scale.Scale = ENTRY_START_SCALE * userScale()
             TweenService:Create(scale, ENTRY_INFO, { Scale = userScale() }):Play()
         else
-            local played, broke = pcall(UI.shatter, Main)
-            if played and broke then Main.Visible = false return end
             local tw = TweenService:Create(scale,
                 TweenInfo.new(0.24, Enum.EasingStyle.Sine, Enum.EasingDirection.In),
                 { Scale = ENTRY_START_SCALE * userScale() })
